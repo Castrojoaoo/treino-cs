@@ -125,13 +125,14 @@
   <div class="niveis" id="niveis"></div>
   <div class="desc" id="desc"></div>
 
-  <!-- Ajustes de alvo: valem para o nível escolhido -->
+  <!-- Tamanho do alvo: vale para o nível escolhido -->
   <div class="ajustes" id="ajustes">
     <div class="linha"><label>Tamanho do alvo</label><input type="range" id="aEscala" min="60" max="160" step="5"><span class="val" id="vEscala"></span></div>
   </div>
 
   <!-- Nível personalizado: aparece só quando ele está escolhido -->
   <div class="ajustes" id="ajustesPers" style="display:none">
+    <div class="linha"><label>Tamanho do alvo</label><input type="range" id="pTam" min="20" max="160" step="2"><span class="val" id="vPTam"></span></div>
     <div class="linha"><label>Tempo na tela</label><input type="range" id="pTempo" min="4" max="40" step="1"><span class="val" id="vPTempo"></span></div>
     <div class="linha"><label>Movimento</label>
       <select id="pMov" class="campo-sel">
@@ -210,6 +211,15 @@
     <div class="conteudo" id="abaJogo">
       <div style="font-weight:600;margin-bottom:8px">Cenário de fundo</div>
       <div class="cenarios" id="cenarios"></div>
+      <div class="linha" style="margin-top:0">
+        <label>Meu fundo</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="btn sec peq" id="btnFundoUp">Usar minha imagem</button>
+          <button class="btn sec peq" id="btnFundoLimpar">Remover</button>
+          <input type="file" id="inputFundo" accept="image/*" style="display:none">
+        </div>
+      </div>
+      <div id="msgFundo" style="color:#8b98a8;font-size:13px;margin:-6px 0 10px"></div>
       <label class="chk"><input type="checkbox" id="cArma"> Mostrar a arma na tela</label>
       <div class="linha"><label>Sensibilidade</label><input type="range" id="cSens" min="1" max="20"><span class="val" id="vSens"></span></div>
       <div style="text-align:center;margin-top:20px">

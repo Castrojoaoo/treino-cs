@@ -1,5 +1,5 @@
 /* =====================================================
-   ARMAS, LUNETA, SOM E MÚSICA (versão 8)
+   ARMAS, LUNETA, SOM E MÚSICA (versão 9)
    Vem DEPOIS do script.js. Usa as variáveis dele.
    ===================================================== */
 
@@ -26,38 +26,41 @@ function trocarArmaPorId(id) {
 }
 
 /* =====================================================
-   DESENHO DAS ARMAS EM PRIMEIRA PESSOA
-   A arma fica na vertical: o cano aponta para o alto da tela
-   (para dentro do jogo) e a coronha fica embaixo, perto de você.
-   Cada peça é uma caixa com topo e lados sombreados, para
-   dar a ideia de volume em 3D.
+   DESENHO DAS ARMAS NA ANGULAÇÃO DO CS2
+   No jogo, a arma fica no canto de baixo à direita, pequena,
+   com o cano inclinado para o centro da tela. Desenhamos a arma
+   em pé e giramos tudo em torno da mão. Cada peça tem face da
+   frente, realce e sombra para dar volume.
    ===================================================== */
-const PERSP = 0.0;   // reservado para ajustes de perspectiva
-
 function desenharArma(canvas, id) {
-  const W = 340, H = 520;
+  const W = 520, H = 420;
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, W, H);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  const cx = W / 2;
 
-  // peça com perspectiva: afunila para o topo (longe) e alarga embaixo (perto)
-  // yTopo e yBase são as alturas na tela; wTopo e wBase as larguras nessas alturas
+  const ANGULO = -24 * Math.PI / 180;     // inclinação em direção ao centro da tela
+  const ESCALA = 0.86;                    // tamanho da arma
+  const cx = 0;
+
+  g.save();
+  g.translate(W * 0.70, H + 40);          // o pé da arma fica embaixo à direita
+  g.rotate(ANGULO);
+  g.scale(ESCALA, ESCALA);
+  g.translate(0, -520);
+
   function peca(yTopo, yBase, wTopo, wBase, cor, opts) {
     opts = opts || {};
-    const dx = opts.dx || 0;                       // deslocamento horizontal
+    const dx = opts.dx || 0;
     const claro = opts.claro || '#6b717b', meio = cor || '#454a52', escuro = opts.escuro || '#17191d';
     const xT = cx + dx;
-    // face da frente
     const gr = g.createLinearGradient(xT - wBase / 2, 0, xT + wBase / 2, 0);
     gr.addColorStop(0, claro); gr.addColorStop(0.45, meio); gr.addColorStop(1, escuro);
-    g.fillStyle = gr; g.strokeStyle = '#07080a'; g.lineWidth = 2;
+    g.fillStyle = gr; g.strokeStyle = '#07080a'; g.lineWidth = 2.2;
     g.beginPath();
     g.moveTo(xT - wTopo / 2, yTopo); g.lineTo(xT + wTopo / 2, yTopo);
     g.lineTo(xT + wBase / 2, yBase); g.lineTo(xT - wBase / 2, yBase);
     g.closePath(); g.fill(); g.stroke();
-    // realce no topo da peça (face de cima, vista de leve)
     if (!opts.semTopo) {
       g.fillStyle = 'rgba(255,255,255,.16)';
       g.beginPath();
@@ -65,7 +68,6 @@ function desenharArma(canvas, id) {
       g.lineTo(xT + wTopo / 2 - 2, yTopo + 5); g.lineTo(xT - wTopo / 2 + 2, yTopo + 5);
       g.closePath(); g.fill();
     }
-    // brilho vertical, dá a sensação de cilindro/metal
     if (opts.brilho) {
       g.fillStyle = 'rgba(255,255,255,.12)';
       g.beginPath();
@@ -75,97 +77,89 @@ function desenharArma(canvas, id) {
     }
   }
 
-  function mira(yTopo, wBase) {
-    // massa de mira e alça: pontinhos que ajudam a mirar
+  function mira(yTopo) {
     g.fillStyle = '#111'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
     g.beginPath(); g.roundRect(cx - 3, yTopo, 6, 16, 2); g.fill(); g.stroke();
     g.fillStyle = '#e8b04a'; g.fillRect(cx - 1, yTopo + 2, 2, 5);
   }
 
-  function mao(yTopo, esquerda) {
-    // mão segurando a empunhadura, vista de trás
-    const x = cx + (esquerda ? -64 : 64);
-    const gr = g.createLinearGradient(x - 40, 0, x + 40, 0);
+  function mao(yTopo) {
+    const x = cx + 6;
+    const gr = g.createLinearGradient(x - 44, 0, x + 44, 0);
     gr.addColorStop(0, '#d2a47c'); gr.addColorStop(0.6, '#b0805a'); gr.addColorStop(1, '#6e4a30');
     g.fillStyle = gr; g.strokeStyle = '#3d2614'; g.lineWidth = 2;
     g.beginPath(); g.roundRect(x - 44, yTopo, 88, 120, 30); g.fill(); g.stroke();
-    // dedos
     g.strokeStyle = 'rgba(60,35,18,.55)'; g.lineWidth = 2;
     for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(x - 38, yTopo + 14 + i * 22); g.lineTo(x + 38, yTopo + 14 + i * 22); g.stroke(); }
   }
 
-  function manga(esquerda) {
-    // manga da roupa subindo da parte de baixo da tela
-    const x = cx + (esquerda ? -88 : 88);
-    const gr = g.createLinearGradient(x - 60, 0, x + 60, 0);
+  function manga() {
+    const gr = g.createLinearGradient(cx - 70, 0, cx + 70, 0);
     gr.addColorStop(0, '#3a4a32'); gr.addColorStop(1, '#1b2418');
     g.fillStyle = gr; g.strokeStyle = '#0b100a'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x - 50, 380); g.lineTo(x + 50, 380); g.lineTo(x + 76, H + 4); g.lineTo(x - 76, H + 4); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(cx - 52, 390); g.lineTo(cx + 52, 390); g.lineTo(cx + 84, 640); g.lineTo(cx - 84, 640); g.closePath(); g.fill(); g.stroke();
   }
 
   if (id === 'ak') {
-    manga(true); manga(false);
-    peca(18, 150, 16, 22, '#4a4f57', { brilho:true });              // cano
-    peca(6, 24, 22, 26, '#3a3e45');                                  // quebra-chama
-    mira(0, 22);
-    peca(150, 232, 46, 62, '#9a5f2a', { claro:'#c78945', escuro:'#4a2b12' }); // guarda-mão de madeira
-    peca(232, 330, 62, 74, '#3f444c', { brilho:true });              // caixa da culatra
-    peca(300, 420, 36, 40, '#8a5426', { dx:34, claro:'#b97a3a', escuro:'#3f2410' }); // carregador curvo
-    peca(330, 420, 54, 64, '#a8662b', { claro:'#cf9050', escuro:'#4a2b12' }); // empunhadura
-    peca(400, 520, 76, 120, '#8a5426', { claro:'#bb803f', escuro:'#3f2410', semTopo:true }); // coronha
-    mao(344, false);
+    manga();
+    peca(18, 150, 16, 22, '#4a4f57', { brilho:true });
+    peca(6, 24, 22, 26, '#3a3e45');
+    mira(0);
+    peca(150, 232, 46, 62, '#9a5f2a', { claro:'#c78945', escuro:'#4a2b12' });
+    peca(232, 330, 62, 74, '#3f444c', { brilho:true });
+    peca(300, 420, 36, 40, '#8a5426', { dx:34, claro:'#b97a3a', escuro:'#3f2410' });
+    peca(330, 420, 54, 64, '#a8662b', { claro:'#cf9050', escuro:'#4a2b12' });
+    peca(400, 520, 76, 120, '#8a5426', { claro:'#bb803f', escuro:'#3f2410', semTopo:true });
+    mao(344);
   } else if (id === 'm4') {
-    manga(true); manga(false);
-    peca(14, 160, 15, 20, '#4a4f57', { brilho:true });              // cano
-    peca(2, 22, 24, 28, '#33373d');                                  // supressor
-    mira(-2, 20);
-    peca(160, 240, 48, 62, '#3a3e45', { brilho:true });              // guarda-mão
-    peca(240, 332, 60, 72, '#4f545c', { brilho:true });              // caixa
-    peca(300, 420, 34, 38, '#2f333a', { dx:32 });                    // carregador reto
-    peca(332, 420, 48, 58, '#2f333a');                               // empunhadura
-    peca(404, 520, 70, 108, '#30343b', { claro:'#505660', semTopo:true }); // coronha
-    mao(346, false);
+    manga();
+    peca(14, 160, 15, 20, '#4a4f57', { brilho:true });
+    peca(2, 22, 24, 28, '#33373d');
+    mira(-2);
+    peca(160, 240, 48, 62, '#3a3e45', { brilho:true });
+    peca(240, 332, 60, 72, '#4f545c', { brilho:true });
+    peca(300, 420, 34, 38, '#2f333a', { dx:32 });
+    peca(332, 420, 48, 58, '#2f333a');
+    peca(404, 520, 70, 108, '#30343b', { claro:'#505660', semTopo:true });
+    mao(346);
   } else if (id === 'awp') {
-    manga(true); manga(false);
-    peca(8, 180, 14, 22, '#3a3e45', { brilho:true });               // cano longo
-    peca(0, 22, 26, 30, '#2c2f35');                                  // freio de boca
-    peca(130, 214, 28, 34, '#25282e', { brilho:true });              // luneta, tubo da frente
-    peca(214, 262, 38, 46, '#1d2025', { brilho:true });              // luneta, centro
-    peca(262, 308, 28, 32, '#25282e', { brilho:true });              // luneta, ocular
-    peca(180, 330, 56, 70, '#4b5a44', { claro:'#6b7d62', escuro:'#1e261b' }); // corpo verde
-    peca(300, 400, 34, 38, '#3c4a36', { dx:-26 });                   // carregador
-    peca(330, 430, 48, 60, '#3c4a36');                               // empunhadura
-    peca(408, 520, 78, 118, '#3c4a36', { claro:'#5d6d56', escuro:'#1b2217', semTopo:true }); // coronha
-    mao(352, false);
+    manga();
+    peca(8, 180, 14, 22, '#3a3e45', { brilho:true });
+    peca(0, 22, 26, 30, '#2c2f35');
+    peca(130, 214, 28, 34, '#25282e', { brilho:true });
+    peca(214, 262, 38, 46, '#1d2025', { brilho:true });
+    peca(262, 308, 28, 32, '#25282e', { brilho:true });
+    peca(180, 330, 56, 70, '#4b5a44', { claro:'#6b7d62', escuro:'#1e261b' });
+    peca(300, 400, 34, 38, '#3c4a36', { dx:-26 });
+    peca(330, 430, 48, 60, '#3c4a36');
+    peca(408, 520, 78, 118, '#3c4a36', { claro:'#5d6d56', escuro:'#1b2217', semTopo:true });
+    mao(352);
   } else if (id === 'deagle') {
-    g.save(); g.translate(0, 60);
-    manga(false);
-    peca(40, 250, 40, 56, '#c3c8cf', { claro:'#eef1f4', escuro:'#6c727b', brilho:true }); // ferrolho prateado
-    peca(26, 60, 22, 26, '#9aa0a8', { claro:'#cdd2d8' });                              // boca do cano
-    peca(250, 400, 46, 60, '#2c2f35', { claro:'#4a4f57' });                            // empunhadura
-    peca(24, 40, 8, 10, '#222');                                                        // massa de mira
-    mao(290, false);
-    g.restore();
+    g.translate(0, 60);
+    manga();
+    peca(40, 250, 40, 56, '#c3c8cf', { claro:'#eef1f4', escuro:'#6c727b', brilho:true });
+    peca(26, 60, 22, 26, '#9aa0a8', { claro:'#cdd2d8' });
+    peca(250, 400, 46, 60, '#2c2f35', { claro:'#4a4f57' });
+    peca(24, 40, 8, 10, '#222');
+    mao(290);
   } else if (id === 'usp') {
-    g.save(); g.translate(0, 60);
-    manga(false);
-    peca(14, 100, 24, 26, '#2c2f35', { brilho:true });               // silenciador
-    peca(80, 250, 38, 52, '#454a52', { brilho:true });               // ferrolho
-    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });          // empunhadura
+    g.translate(0, 60);
+    manga();
+    peca(14, 100, 24, 26, '#2c2f35', { brilho:true });
+    peca(80, 250, 38, 52, '#454a52', { brilho:true });
+    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });
     peca(76, 88, 8, 10, '#222');
-    mao(290, false);
-    g.restore();
+    mao(290);
   } else {
-    // glock
-    g.save(); g.translate(0, 60);
-    manga(false);
-    peca(40, 250, 38, 52, '#3d4249', { brilho:true });               // ferrolho
-    peca(26, 46, 16, 20, '#2c2f35');                                 // boca do cano
-    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });          // empunhadura
+    g.translate(0, 60);
+    manga();
+    peca(40, 250, 38, 52, '#3d4249', { brilho:true });
+    peca(26, 46, 16, 20, '#2c2f35');
+    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });
     peca(36, 48, 8, 10, '#222');
-    mao(290, false);
-    g.restore();
+    mao(290);
   }
+  g.restore();
 }
 
 /* ---------- Arma na tela ---------- */
@@ -179,27 +173,33 @@ function redesenharArmaNaTela() {
   desenharArma(document.getElementById('armaCanvas'), armaId);
   const nome = document.getElementById('armaAtualNome');
   if (nome) nome.textContent = armaAtual().nome;
+  atualizarLuneta();
 }
 
-// a arma balança de leve quando a visão gira, como se tivesse peso
+// no CS2 a arma só balança um pouco para o lado oposto ao giro
 let balanco = 0, yawAnterior = 0;
 function balancarArma(dt) {
   const a = document.getElementById('arma');
   const giro = (yaw - yawAnterior) / Math.max(dt, 0.001);
   yawAnterior = yaw;
   balanco += (Math.max(-1, Math.min(1, giro * 0.25)) - balanco) * Math.min(1, dt * 8);
-  a.style.transform = 'translateX(calc(-50% + ' + (-balanco * 38) + 'px)) rotate(' + (balanco * 2.2) + 'deg)';
+  a.style.transform = 'translateX(' + (-balanco * 26) + 'px) rotate(' + (balanco * 1.6) + 'deg)';
 }
 
 /* =====================================================
-   LUNETA DA AWP: botão direito abre 2x, depois 4x, depois fecha
+   LUNETA DA AWP
+   O botão direito abre 2x, depois 4x, depois fecha.
+   Fora da luneta, com a AWP, não existe mira nenhuma: a tela fica vazia.
+   Com as outras armas, a mira em cruz aparece normalmente.
    ===================================================== */
 function atualizarLuneta() {
+  const awp = !!armaAtual().luneta;
   const aberta = zoom > 1;
   document.getElementById('luneta').classList.toggle('ativa', aberta);
   document.getElementById('lunetaZoom').textContent = zoom + 'x';
-  // com a luneta aberta, a mira em cruz e a arma somem
-  mira.style.visibility = aberta ? 'hidden' : 'visible';
+  // mira em cruz: some com a luneta aberta e some sempre com a AWP
+  mira.style.visibility = (aberta || awp) ? 'hidden' : 'visible';
+  // a arma some com a luneta aberta
   document.getElementById('arma').style.visibility = aberta ? 'hidden' : 'visible';
 }
 
@@ -209,9 +209,6 @@ document.addEventListener('mousedown', function (e) {
   zoom = (zoom === 1) ? 2 : (zoom === 2 ? 4 : 1);
   atualizarLuneta();
 });
-
-// trocar de arma ou sair da partida fecha a luneta
-function fecharLuneta() { zoom = 1; atualizarLuneta(); }
 
 /* ---------- Som de tiro de arma de verdade ---------- */
 let ctxSom = null;
@@ -291,16 +288,16 @@ function intervaloArma() { return 60000 / armaAtual().rpm; }
 function filtrarTiro(e) {
   if (e.button !== 0) return;
   if (!rodando || pausado || e.isTrusted === false) return;
+  if (!cliqueNoJogo(e)) return;
   const agora = performance.now();
   if (agora - ultimoTiro < intervaloArma()) { e.stopImmediatePropagation(); e.preventDefault(); return; }
   ultimoTiro = agora;
 }
-// roda ANTES dos tratadores do jogo (fase de captura)
 document.addEventListener('mousedown', filtrarTiro, true);
 
 // segurando o botão: as automáticas disparam em rajada no ritmo da arma
 document.addEventListener('mousedown', function (e) {
-  if (!rodando || pausado || !armaAtual().auto || e.button !== 0 || !e.isTrusted) return;
+  if (!rodando || pausado || !armaAtual().auto || e.button !== 0 || !e.isTrusted || !cliqueNoJogo(e)) return;
   clearInterval(rajada);
   rajada = setInterval(function () {
     if (!rodando || pausado) { clearInterval(rajada); return; }
@@ -322,7 +319,6 @@ function montarArmas() {
     card.className = 'arma-card' + (a.id === armaId ? ' sel' : '');
     const cv = document.createElement('canvas');
     desenharArma(cv, a.id);
-    cv.style.maxWidth = '110px';
     card.appendChild(cv);
     const barra = Math.max(4, Math.round(a.rpm / RPM_MAX * 100));
     card.insertAdjacentHTML('beforeend',
@@ -339,7 +335,7 @@ function montarArmas() {
   const a = armaAtual();
   document.getElementById('armaInfo').textContent =
     a.nome + ': ' + a.rpm + ' tiros por minuto. ' +
-    (a.luneta ? 'Sniper com luneta: no modo Primeira Pessoa, o botão direito abre o zoom 2x e depois 4x. ' : '') +
+    (a.luneta ? 'Sniper sem mira fora da luneta: no modo Primeira Pessoa, o botão direito abre o zoom 2x e depois 4x. ' : '') +
     (a.auto ? 'Automática. Segure o botão do mouse para atirar em rajada.' : 'Semiautomática. Um clique por tiro.');
 }
 
@@ -431,7 +427,8 @@ document.getElementById('btnMusica').onclick = function () {
 const ligarCSBase = ligarCS;
 ligarCS = function (sim) {
   ligarCSBase(sim);
-  if (!sim) { zoom = 1; atualizarLuneta(); }
+  if (!sim) zoom = 1;
+  atualizarLuneta();
   document.getElementById('btnMusica').style.display = (!sim && window.Nuvem && Nuvem.usuario) ? 'block' : 'none';
   if (sim) pararMusica(); else if (musicaOn && window.Nuvem && Nuvem.usuario) iniciarMusica();
 };

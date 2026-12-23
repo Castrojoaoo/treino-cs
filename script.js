@@ -1,6 +1,6 @@
 /* =====================================================
    NÍVEIS
-   tam = tamanho do alvo em pixels (na mira livre)
+   tam = tamanho do alvo em pixels
    tempo = quanto o alvo fica na tela, em milissegundos
    mov = parado, horizontal, vertical ou ambos
    vel = velocidade do movimento, de 1 a 10
@@ -16,7 +16,6 @@ const NIVEIS = [
   { id:'n8', nome:'Lendário',  tam:30,  tempo:1000, mov:'ambos',      vel:9, info:'Alvo minúsculo, veloz e imprevisível. O nível mais difícil.' },
   { id:'pers', nome:'Personalizado', tam:70, tempo:2000, mov:'horizontal', vel:4, info:'Você escolhe o tamanho, o tempo, a movimentação e a velocidade.', personalizado:true }
 ];
-const IDX_PERS = NIVEIS.length - 1;           // posição do nível personalizado
 const NIVEIS_PRONTOS = NIVEIS.length - 1;     // quantos níveis têm desafio de liberar
 
 const TOTAL = 30;
@@ -42,8 +41,8 @@ const CENARIOS = [
 const PADRAO = {
   modelo:'classica', cor:'#39ff6a', tam:8, esp:2, gap:4, opa:100, contorno:true,
   som:true, vol:60, arma:true, sens:8, cenario:'campo',
-  escala:100,                                        // tamanho do alvo, em %
-  pers:{ tam:70, tempo:2000, mov:'horizontal', vel:4 } // nível personalizado
+  escala:100,
+  pers:{ tam:70, tempo:20, mov:'horizontal', vel:4 }   // tempo em décimos de segundo (20 = 2,0 s)
 };
 
 const $ = id => document.getElementById(id);
@@ -56,14 +55,14 @@ function ler(chave, padrao) {
 }
 function gravar(chave, valor) { localStorage.setItem(chave, JSON.stringify(valor)); }
 
-let cfg = Object.assign({}, PADRAO, ler('cs8-config', {}));
+let cfg = Object.assign({}, PADRAO, ler('cs9-config', {}));
 cfg.pers = Object.assign({}, PADRAO.pers, cfg.pers || {});
 let historico = [];
 let liberado = { livre:0, fps:0 };
 
-function salvarCfg() { gravar('cs8-config', cfg); }
+function salvarCfg() { gravar('cs9-config', cfg); }
 
-/* ---------- Nível efetivo: junta o nível, o tamanho e o que é personalizado ---------- */
+/* ---------- Nível efetivo: junta o nível, o tamanho e o personalizado ---------- */
 function nivelEfetivo(i) {
   const base = NIVEIS[i];
   if (base.personalizado) {
@@ -142,13 +141,33 @@ let criados, acertos, erros, tempos, alvo, timer, inicio, tRestante, tFim;
 let mx = innerWidth / 2, my = innerHeight / 2;
 let rafMov = 0;
 
+// controle de partida e de etapa: cancela agendamentos antigos (corrige o bug da pausa)
+let idPartida = 0;
+let etapa = 0;
+let esperandoProximo = null;
+
+function agendarProximo(ms) {
+  clearTimeout(esperandoProximo);
+  const minhaPartida = idPartida, minhaEtapa = etapa;
+  esperandoProximo = setTimeout(function () {
+    esperandoProximo = null;
+    if (minhaPartida !== idPartida || minhaEtapa !== etapa) return;
+    if (!rodando || pausado) return;
+    proximo();
+  }, ms);
+}
+
+// cliques em botões, telas e painéis nunca contam como tiro
+function cliqueNoJogo(e) {
+  const t = e.target;
+  if (!t || !t.closest) return true;
+  return !t.closest('button, .tela, #painel, #rankEsq, #barraUsuario, #hud, select, input, a');
+}
+
 function mostrar(id) {
   document.querySelectorAll('.tela').forEach(t => t.classList.remove('ativa'));
   if (id) $(id).classList.add('ativa');
 }
-
-// chave de cada categoria do ranking: modo + nível (o personalizado não entra no ranking)
-function chaveCategoria(m, idxNivel) { return m + '_' + NIVEIS[idxNivel].id; }
 
 function melhorDoNivel(n) {
   const p = historico.filter(h => h.nivel === n && (h.modo || 'livre') === modo);
@@ -181,12 +200,12 @@ function montarNiveis() {
   const movTxt = { parado:'alvo parado', horizontal:'move na horizontal', vertical:'move na vertical', ambos:'move na horizontal e na vertical' }[efet.mov];
   $('desc').textContent = atual.info + (atual.personalizado ? '' : ' (' + movTxt + (efet.vel ? ', velocidade ' + efet.vel : '') + ')');
 
-  // controles de ajuste
   const pers = !!atual.personalizado;
   $('ajustes').style.display = pers ? 'none' : 'block';
   $('ajustesPers').style.display = pers ? 'block' : 'none';
   $('aEscala').value = cfg.escala; $('vEscala').textContent = cfg.escala + '%';
-  $('pTempo').value = Math.round(cfg.pers.tempo); $('vPTempo').textContent = (cfg.pers.tempo / 10).toFixed(1) + ' s';
+  $('pTam').value = cfg.pers.tam; $('vPTam').textContent = cfg.pers.tam + ' px';
+  $('pTempo').value = cfg.pers.tempo; $('vPTempo').textContent = (cfg.pers.tempo / 10).toFixed(1) + ' s';
   $('pMov').value = cfg.pers.mov;
   $('pVel').value = cfg.pers.vel; $('vPVel').textContent = cfg.pers.vel;
 
@@ -209,6 +228,7 @@ function ligarCS(sim) {
   $('btnPainel').style.display = sim ? 'none' : 'block';
   document.body.style.cursor = sim ? 'none' : 'default';
   jogo.classList.toggle('fps', fps);
+  jogo.classList.toggle('livre', !fps);
   if (!sim) { $('setaEsq').style.display = 'none'; $('setaDir').style.display = 'none'; }
   if (sim) fecharPainel();
 }
@@ -234,6 +254,8 @@ function atirar() {
 
 /* ---------- Fluxo da partida ---------- */
 function prepararPartida() {
+  idPartida++; etapa++;
+  clearTimeout(esperandoProximo); esperandoProximo = null;
   criados = 0; acertos = 0; erros = 0; tempos = [];
   rodando = true; pausado = false;
   atualizarMira();
@@ -244,7 +266,8 @@ function iniciar() {
   if (modo === 'fps') { mostrar('telaPronto'); return; }
   prepararPartida();
   mostrar(null); ligarCS(true);
-  setTimeout(proximo, 400);
+  desenharFundoLivre();
+  agendarProximo(400);
 }
 
 function comecarFps() {
@@ -252,23 +275,18 @@ function comecarFps() {
   mostrar(null); ligarCS(true);
   iniciarCena();
   prenderMouse();
-  setTimeout(proximo, 600);
+  agendarProximo(600);
 }
 
 function proximo() {
   if (!rodando || pausado) return;
   if (criados >= TOTAL) { terminar(); return; }
-  criados++; atualizar();
+  criados++; etapa++; atualizar();
   if (modo === 'fps') novoAlvoFps(); else novoAlvoLivre();
 }
 
-/* ---------- Movimento dos alvos (vale nos dois modos) ----------
-   O alvo guarda uma velocidade em x e y. A cada quadro ele anda
-   e quica quando chega na borda da área de jogo. */
-function velocidadePorNivel(n) {
-  // velocidade 1 a 10 vira pixels por segundo
-  return n.vel * 55;
-}
+/* ---------- Movimento dos alvos (vale nos dois modos) ---------- */
+function velocidadePorNivel(n) { return n.vel * 55; }   // velocidade 1 a 10 vira pixels por segundo
 
 function criarMovimento(n) {
   const v = velocidadePorNivel(n);
@@ -288,7 +306,7 @@ function novoAlvoLivre() {
   const x = 20 + Math.random() * (innerWidth - n.tam - 40);
   const y = minY + Math.random() * Math.max(10, maxY - minY);
   a.style.left = x + 'px'; a.style.top = y + 'px';
-  a.onmousedown = e => { e.stopPropagation(); if (modo === 'livre') acertar(e.clientX, e.clientY); };
+  a.onmousedown = e => { e.stopPropagation(); if (modo === 'livre' && e.button === 0) acertar(e.clientX, e.clientY); };
   jogo.appendChild(a);
   alvo = a;
   a._x = x; a._y = y; a._tam = n.tam;
@@ -296,6 +314,7 @@ function novoAlvoLivre() {
   a._ultimo = performance.now();
   inicio = performance.now(); tRestante = n.tempo;
   tFim = performance.now() + n.tempo;
+  clearTimeout(timer);
   timer = setTimeout(perder, n.tempo);
   mx = x + n.tam / 2; my = y + n.tam / 2;
   if (a.vx || a.vy) { cancelAnimationFrame(rafMov); rafMov = requestAnimationFrame(moverLivre); }
@@ -303,45 +322,47 @@ function novoAlvoLivre() {
 
 function moverLivre(agora) {
   const a = alvo;
-  if (!a || !a._tam || modo !== 'livre' || !rodando) return;
-  if (!pausado) {
-    const dt = Math.min(0.05, (agora - a._ultimo) / 1000);
-    a._ultimo = agora;
-    a._x += a.vx * dt; a._y += a.vy * dt;
-    const maxX = innerWidth - a._tam - 10, maxY = innerHeight - a._tam - 20, minX = 10, minY = 80;
-    if (a._x < minX) { a._x = minX; a.vx = Math.abs(a.vx); }
-    if (a._x > maxX) { a._x = maxX; a.vx = -Math.abs(a.vx); }
-    if (a._y < minY) { a._y = minY; a.vy = Math.abs(a.vy); }
-    if (a._y > maxY) { a._y = maxY; a.vy = -Math.abs(a.vy); }
-    a.style.left = a._x + 'px'; a.style.top = a._y + 'px';
-  } else { a._ultimo = agora; }
+  if (!a || !a._tam || modo !== 'livre' || !rodando || pausado) return;
+  const dt = Math.min(0.05, (agora - a._ultimo) / 1000);
+  a._ultimo = agora;
+  a._x += a.vx * dt; a._y += a.vy * dt;
+  const maxX = innerWidth - a._tam - 10, maxY = innerHeight - a._tam - 20, minX = 10, minY = 80;
+  if (a._x < minX) { a._x = minX; a.vx = Math.abs(a.vx); }
+  if (a._x > maxX) { a._x = maxX; a.vx = -Math.abs(a.vx); }
+  if (a._y < minY) { a._y = minY; a.vy = Math.abs(a.vy); }
+  if (a._y > maxY) { a._y = maxY; a.vy = -Math.abs(a.vy); }
+  a.style.left = a._x + 'px'; a.style.top = a._y + 'px';
   rafMov = requestAnimationFrame(moverLivre);
 }
 
 function acertar(x, y) {
-  if (pausado || !rodando) return;
+  if (pausado || !rodando || !alvo) return;
   const t = Math.round(performance.now() - inicio);
   acertos++; tempos.push(t);
   texto(x - 20, y - 30, t + ' ms');
   atirar(); limparAlvo(); atualizar();
-  setTimeout(proximo, 250);
+  agendarProximo(250);
 }
 
 function perder() {
+  // só conta erro se o alvo ainda existe e o jogo não está pausado
+  if (!rodando || pausado || !alvo) return;
   erros++; texto(innerWidth / 2 - 40, 140, 'Errou!', true);
   limparAlvo(); atualizar();
-  setTimeout(proximo, 250);
+  agendarProximo(250);
 }
 
 function limparAlvo() {
-  clearTimeout(timer);
+  clearTimeout(timer); timer = null;
   cancelAnimationFrame(rafMov);
   if (alvo && alvo.remove) alvo.remove();
   alvo = null;
 }
 
+// tiro que erra na mira livre: só conta se foi no jogo e não em um botão
 jogo.onmousedown = e => {
-  if (!rodando || pausado || !alvo) return;
+  if (!rodando || pausado || !alvo || e.button !== 0) return;
+  if (!cliqueNoJogo(e)) return;
   if (modo === 'livre') {
     atirar(); erros++; texto(e.clientX - 20, e.clientY - 30, 'Errou', true); atualizar();
   }
@@ -367,11 +388,18 @@ canvasCena.id = 'cenario';
 jogo.insertBefore(canvasCena, jogo.firstChild);
 const ctx = canvasCena.getContext('2d');
 
+// canvas separado para o fundo da mira livre
+const fundoLivre = document.createElement('canvas');
+fundoLivre.id = 'fundoLivre';
+jogo.insertBefore(fundoLivre, jogo.firstChild);
+
 function ajustarCanvas() { canvasCena.width = innerWidth; canvasCena.height = innerHeight; }
-addEventListener('resize', ajustarCanvas);
+addEventListener('resize', function () {
+  ajustarCanvas();
+  if (modo === 'livre' && rodando) desenharFundoLivre();
+});
 ajustarCanvas();
 
-// o campo de visão diminui com o zoom: quanto maior o zoom, mais perto parece
 function foco() { return (canvasCena.width / 2) / Math.tan(FOV_BASE / 2) * zoom; }
 
 function paraTela(ay, ap) {
@@ -396,20 +424,18 @@ function iniciarCena() {
 
 function pararCena() { cenaAtiva = false; cancelAnimationFrame(rafId); }
 
-/* ---------- Cenários de fundo ----------
-   Cada cenário desenha o céu, o chão e detalhes, e usa o yaw para
-   deslizar o fundo quando a câmera gira, dando sensação de 3D. */
+/* ---------- Cenários de fundo ---------- */
 function pseudo(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
 
 function xDoAngulo(a) { return canvasCena.width / 2 + Math.tan(a - yaw) * foco(); }
 
+// desenha o cenário no canvas da cena (ctx). Funciona com yaw e pitch em qualquer valor.
 function desenharCenario(tipo, W, H, hz) {
   const f = foco();
   const chaoH = Math.max(0, H - hz);
 
   if (tipo === 'espaco') {
     ctx.fillStyle = '#04060d'; ctx.fillRect(0, 0, W, H);
-    // estrelas fixas no mundo
     for (let i = 0; i < 260; i++) {
       const a = (pseudo(i) * 2 - 1) * Math.PI * 0.8;
       const e = (pseudo(i + 500) * 2 - 1) * 0.9;
@@ -419,28 +445,23 @@ function desenharCenario(tipo, W, H, hz) {
       ctx.fillStyle = 'rgba(255,255,255,' + br + ')';
       ctx.fillRect(x, y, 1 + pseudo(i + 40) * 1.6, 1 + pseudo(i + 40) * 1.6);
     }
-    // nebulosas
     [[-0.6, '#3b2a6b'], [0.5, '#16487a'], [1.2, '#6b2a55']].forEach(function (n, i) {
       const x = xDoAngulo(n[0]), y = H / 2 - Math.tan(0.1 * i - pitch) * f * 0.9;
       const g = ctx.createRadialGradient(x, y, 0, x, y, 340);
       g.addColorStop(0, n[1] + '88'); g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g; ctx.fillRect(x - 340, y - 340, 680, 680);
     });
-    // planeta
     const px = xDoAngulo(0.55), py = H / 2 - Math.tan(0.28 - pitch) * f * 0.9;
     const gp = ctx.createRadialGradient(px - 30, py - 30, 10, px, py, 110);
     gp.addColorStop(0, '#e8a96b'); gp.addColorStop(1, '#4a2a18');
     ctx.fillStyle = gp; ctx.beginPath(); ctx.arc(px, py, 110, 0, 7); ctx.fill();
-    // plataforma de pouso
     const ch = ctx.createLinearGradient(0, hz, 0, H);
     ch.addColorStop(0, '#1a1f2b'); ch.addColorStop(1, '#090b11');
     ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
-    ctx.strokeStyle = 'rgba(80,160,255,.35)'; ctx.lineWidth = 1;
   } else if (tipo === 'estadio') {
     const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
     ceu.addColorStop(0, '#05070d'); ceu.addColorStop(1, '#1a2438');
     ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
-    // arquibancada em volta, com a plateia como pontinhos
     const topo = Math.max(0, hz - 170), base = hz;
     const arq = ctx.createLinearGradient(0, topo, 0, base);
     arq.addColorStop(0, '#252b38'); arq.addColorStop(1, '#10141c');
@@ -453,14 +474,12 @@ function desenharCenario(tipo, W, H, hz) {
       ctx.fillStyle = 'hsl(' + Math.floor(pseudo(i + 77) * 360) + ',55%,' + (35 + pseudo(i + 9) * 25) + '%)';
       ctx.fillRect(x, y, 4, 5);
     }
-    // refletores
     [-0.7, -0.25, 0.25, 0.7].forEach(function (a) {
       const x = xDoAngulo(a), y = Math.max(20, topo - 40);
       const g = ctx.createRadialGradient(x, y, 2, x, y, 150);
       g.addColorStop(0, 'rgba(255,250,220,.95)'); g.addColorStop(1, 'rgba(255,250,220,0)');
       ctx.fillStyle = g; ctx.fillRect(x - 150, y - 150, 300, 300);
     });
-    // gramado listrado
     const ch = ctx.createLinearGradient(0, hz, 0, H);
     ch.addColorStop(0, '#2d6a35'); ch.addColorStop(1, '#16381c');
     ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
@@ -474,12 +493,10 @@ function desenharCenario(tipo, W, H, hz) {
     const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
     ceu.addColorStop(0, '#2a7bc4'); ceu.addColorStop(1, '#f3c58a');
     ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
-    // sol
-    const sx = xDoAngulo(0.35), sy = Math.max(40, hz - 190 - Math.tan(pitch) * 0);
+    const sx = xDoAngulo(0.35), sy = Math.max(40, hz - 190);
     const gs = ctx.createRadialGradient(sx, sy, 5, sx, sy, 200);
     gs.addColorStop(0, 'rgba(255,250,210,1)'); gs.addColorStop(0.2, 'rgba(255,225,150,.7)'); gs.addColorStop(1, 'rgba(255,200,120,0)');
     ctx.fillStyle = gs; ctx.fillRect(sx - 200, sy - 200, 400, 400);
-    // dunas distantes, em duas camadas que deslizam em velocidades diferentes
     [[0.5, '#c98d4e', 90], [0.8, '#a9703a', 60]].forEach(function (c) {
       ctx.fillStyle = c[1]; ctx.beginPath(); ctx.moveTo(0, hz);
       for (let x = 0; x <= W; x += 24) {
@@ -488,11 +505,9 @@ function desenharCenario(tipo, W, H, hz) {
       }
       ctx.lineTo(W, hz); ctx.closePath(); ctx.fill();
     });
-    // chão de areia
     const ch = ctx.createLinearGradient(0, hz, 0, H);
     ch.addColorStop(0, '#d9a45f'); ch.addColorStop(1, '#8c5d2c');
     ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
-    // cactõs no horizonte
     for (let i = 0; i < 9; i++) {
       const a = (pseudo(i + 30) * 2 - 1) * Math.PI * 0.45;
       const x = xDoAngulo(a);
@@ -502,18 +517,15 @@ function desenharCenario(tipo, W, H, hz) {
       ctx.fillRect(x - 11, hz - h * 0.7, 5, h * 0.35); ctx.fillRect(x + 6, hz - h * 0.55, 5, h * 0.3);
     }
   } else {
-    // campo
     const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
     ceu.addColorStop(0, '#3f8fd8'); ceu.addColorStop(1, '#bfe3f7');
     ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
-    // nuvens
     for (let i = 0; i < 7; i++) {
       const a = (pseudo(i + 11) * 2 - 1) * Math.PI * 0.7;
       const x = xDoAngulo(a), y = Math.max(30, hz - 160 - pseudo(i) * 120);
       ctx.fillStyle = 'rgba(255,255,255,.85)';
       [[0, 0, 34], [30, 8, 26], [-30, 10, 24], [10, -10, 26]].forEach(function (b) { ctx.beginPath(); ctx.arc(x + b[0], y + b[1], b[2], 0, 7); ctx.fill(); });
     }
-    // colinas distantes
     [['#5a9a4a', 70, 2], ['#3f7a35', 45, 3.4]].forEach(function (c) {
       ctx.fillStyle = c[0]; ctx.beginPath(); ctx.moveTo(0, hz);
       for (let x = 0; x <= W; x += 24) {
@@ -522,7 +534,6 @@ function desenharCenario(tipo, W, H, hz) {
       }
       ctx.lineTo(W, hz); ctx.closePath(); ctx.fill();
     });
-    // árvores
     for (let i = 0; i < 12; i++) {
       const a = (pseudo(i + 60) * 2 - 1) * Math.PI * 0.5;
       const x = xDoAngulo(a);
@@ -531,13 +542,12 @@ function desenharCenario(tipo, W, H, hz) {
       ctx.fillStyle = '#5b3a1e'; ctx.fillRect(x - 3, hz - h * 0.5, 6, h * 0.5);
       ctx.fillStyle = '#2f6b2a'; ctx.beginPath(); ctx.arc(x, hz - h * 0.7, h * 0.38, 0, 7); ctx.fill();
     }
-    // grama
     const ch = ctx.createLinearGradient(0, hz, 0, H);
     ch.addColorStop(0, '#4f9a3c'); ch.addColorStop(1, '#245c1f');
     ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
   }
 
-  // linhas do chão em perspectiva: ajudam a sentir profundidade e giro
+  // linhas do chão em perspectiva
   ctx.strokeStyle = tipo === 'espaco' ? 'rgba(80,160,255,.28)' : 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
   for (let g = -90; g <= 90; g += 10) {
     const a = g * Math.PI / 180;
@@ -553,6 +563,41 @@ function desenharCenario(tipo, W, H, hz) {
   }
 }
 
+/* ---------- Imagem de fundo escolhida pelo jogador ---------- */
+let imagemFundo = null;
+(function carregarImagemSalva() {
+  try {
+    const dados = localStorage.getItem('cs9-fundo-img');
+    if (!dados) return;
+    const im = new Image();
+    im.onload = function () { imagemFundo = im; };
+    im.src = dados;
+  } catch (e) {}
+})();
+
+function desenharImagemCobrindo(c, im, W, H) {
+  const r = Math.max(W / im.width, H / im.height);
+  const w = im.width * r, h = im.height * r;
+  c.drawImage(im, (W - w) / 2, (H - h) / 2, w, h);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 0, W, H);   // escurece um pouco para os alvos aparecerem
+}
+
+/* ---------- Fundo da mira livre: o cenário fica parado atrás dos alvos ---------- */
+function desenharFundoLivre() {
+  const W = innerWidth, H = innerHeight;
+  fundoLivre.width = W; fundoLivre.height = H;
+  const c = fundoLivre.getContext('2d');
+  if (imagemFundo) { desenharImagemCobrindo(c, imagemFundo, W, H); return; }
+  // usa o desenhador da cena por um instante, com a câmera parada olhando para frente
+  const guardado = { yaw: yaw, pitch: pitch, zoom: zoom, w: canvasCena.width, h: canvasCena.height };
+  canvasCena.width = W; canvasCena.height = H;
+  yaw = 0; pitch = 0; zoom = 1;
+  desenharCenario(cfg.cenario || 'campo', W, H, H * 0.55);
+  c.drawImage(canvasCena, 0, 0);
+  yaw = guardado.yaw; pitch = guardado.pitch; zoom = guardado.zoom;
+  canvasCena.width = guardado.w; canvasCena.height = guardado.h;
+}
+
 function desenharCena(agora) {
   if (!cenaAtiva) return;
   const dt = Math.min(0.05, ((agora || performance.now()) - ultimoQuadro) / 1000);
@@ -560,9 +605,9 @@ function desenharCena(agora) {
   const W = canvasCena.width, H = canvasCena.height;
   const hz = H / 2 + Math.tan(pitch) * foco();
 
-  desenharCenario(cfg.cenario || 'campo', W, H, hz);
+  if (imagemFundo) desenharImagemCobrindo(ctx, imagemFundo, W, H);
+  else desenharCenario(cfg.cenario || 'campo', W, H, hz);
 
-  // bordas laterais de 90 graus
   [-LIMITE_YAW, LIMITE_YAW].forEach(a => {
     const pa = paraTela(a * 0.995, 0);
     if (!pa) return;
@@ -635,6 +680,7 @@ function novoAlvoFps() {
   alvo = alvoFps;
   inicio = performance.now(); tRestante = n.tempo * 1.4;
   tFim = performance.now() + tRestante;
+  clearTimeout(timer);
   timer = setTimeout(perder, tRestante);
   atualizarBussola();
 }
@@ -665,7 +711,7 @@ function tiroFps() {
     texto(cx + 20, cy - 40, t + ' ms');
     atirar(); limparAlvo(); alvoFps = null; atualizar();
     $('setaEsq').style.display = 'none'; $('setaDir').style.display = 'none';
-    setTimeout(proximo, 250);
+    agendarProximo(250);
   } else {
     atirar(); erros++; texto(cx + 20, cy - 40, 'Errou', true); atualizar();
   }
@@ -681,8 +727,7 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('mousemove', e => {
   if (modo === 'fps') {
     if (!rodando || pausado || !mouseTravado) return;
-    // com luneta a sensibilidade cai junto com o zoom, para dar para mirar fino
-    const sens = cfg.sens / 5000 / zoom;
+    const sens = cfg.sens / 5000 / zoom;      // com luneta a sensibilidade cai junto com o zoom
     yaw += e.movementX * sens;
     pitch -= e.movementY * sens;
     yaw = Math.max(-LIMITE_YAW, Math.min(LIMITE_YAW, yaw));
@@ -698,15 +743,17 @@ document.addEventListener('mousedown', e => {
   if (modo === 'fps' && rodando && !pausado && mouseTravado) tiroFps();
 });
 
-// o clique direito abre e fecha a luneta (o armas.js define o que acontece)
 document.addEventListener('contextmenu', e => { if (rodando) e.preventDefault(); });
 
-/* ---------- Pausa, menu e fim ---------- */
+/* ---------- Pausa, menu e fim (já com a correção do bug da pausa) ---------- */
 function pausar() {
   if (!rodando || pausado) return;
   pausado = true;
-  clearTimeout(timer);
-  tRestante = Math.max(100, tFim - performance.now());
+  etapa++;                                  // invalida qualquer agendamento pendente
+  clearTimeout(esperandoProximo); esperandoProximo = null;
+  clearTimeout(timer); timer = null;
+  cancelAnimationFrame(rafMov);
+  tRestante = alvo ? Math.max(150, tFim - performance.now()) : 0;
   if (alvo && alvo.style) alvo.style.visibility = 'hidden';
   if (document.pointerLockElement) document.exitPointerLock();
   ligarCS(false);
@@ -714,15 +761,28 @@ function pausar() {
 }
 
 function continuar() {
+  if (!rodando || !pausado) return;
   pausado = false;
+  etapa++;
   mostrar(null); ligarCS(true);
   if (modo === 'fps') prenderMouse();
-  if (alvo && alvo.style) { alvo.style.visibility = 'visible'; alvo._ultimo = performance.now(); rafMov = requestAnimationFrame(moverLivre); }
-  if (alvo) { tFim = performance.now() + tRestante; timer = setTimeout(perder, tRestante); }
-  else { proximo(); }
+  if (alvo) {
+    if (alvo.style) {
+      alvo.style.visibility = 'visible';
+      alvo._ultimo = performance.now();
+      if (alvo.vx || alvo.vy) rafMov = requestAnimationFrame(moverLivre);
+    }
+    tFim = performance.now() + tRestante;
+    clearTimeout(timer);
+    timer = setTimeout(perder, tRestante);
+  } else {
+    agendarProximo(300);
+  }
 }
 
 function sairDaPartida() {
+  idPartida++; etapa++;
+  clearTimeout(esperandoProximo); esperandoProximo = null;
   rodando = false; pausado = false;
   limparAlvo(); alvoFps = null; zoom = 1;
   if (typeof atualizarLuneta === 'function') atualizarLuneta();
@@ -740,6 +800,7 @@ function irParaModo()   { sairDaPartida(); mostrar('telaModo'); }
    ===================================================== */
 function terminar() {
   rodando = false; limparAlvo(); alvoFps = null; zoom = 1;
+  clearTimeout(esperandoProximo); esperandoProximo = null;
   if (typeof atualizarLuneta === 'function') atualizarLuneta();
   if (document.pointerLockElement) document.exitPointerLock();
   pararCena();
@@ -757,7 +818,6 @@ function terminar() {
   });
   if (historico.length > 400) historico = historico.slice(-400);
 
-  // libera o próximo nível pronto (o personalizado não libera nada)
   const passou = precisao >= META;
   let liberouAgora = false;
   if (!pers && passou && nivel < NIVEIS_PRONTOS - 1 && liberado[modo] < nivel + 1) { liberado[modo] = nivel + 1; liberouAgora = true; }
@@ -787,7 +847,6 @@ function terminar() {
    ===================================================== */
 function media(lista, campo) { return lista.length ? lista.reduce((s, h) => s + h[campo], 0) / lista.length : 0; }
 
-// pontuação: mistura precisão e velocidade, com bônus por nível mais difícil
 function pontuacao(h) {
   const vel = Math.max(0, Math.min(100, 100 - (h.medio - 250) / 12));
   const base = h.precisao * 0.7 + vel * 0.3;
@@ -822,8 +881,9 @@ function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'
 
 function desenharPainel() {
   const corpo = $('painelCorpo');
+  const idxRank = Math.min(nivel, NIVEIS_PRONTOS - 1);
   const rankHtml = (window.Nuvem && Nuvem.usuario)
-    ? '<div class="sec-titulo">RANKING: ' + NOMES_MODO[modo].toUpperCase() + ' · ' + esc(NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].nome).toUpperCase() + '</div>' + htmlRanking(5, modo, NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].id)
+    ? '<div class="sec-titulo">RANKING: ' + NOMES_MODO[modo].toUpperCase() + ' · ' + esc(NIVEIS[idxRank].nome).toUpperCase() + '</div>' + htmlRanking(5, modo, NIVEIS[idxRank].id)
     : '';
   if (!historico.length) {
     corpo.innerHTML = '<div class="vazio">Nenhuma partida ainda.<br>Jogue uma para ver sua evolução aqui.</div>' + rankHtml;
@@ -874,11 +934,8 @@ function desenharPainel() {
 
 /* =====================================================
    RANKING POR MODO E POR NÍVEL
-   Cada jogador tem um melhor resultado em cada categoria
-   (por exemplo: Mira Livre + Difícil). O ranking de cada
-   categoria ordena pela pontuação desse melhor resultado.
    ===================================================== */
-let rankingCats = {};               // categoria -> lista de jogadores
+let rankingCats = {};
 let filtroModo = 'livre';
 let filtroNivelId = 'n1';
 
@@ -922,16 +979,13 @@ async function carregarRanking() {
   try {
     const todos = await Nuvem.rankingPorNivel();
     rankingCats = {};
-    todos.forEach(function (r) {
-      (rankingCats[r.categoria] = rankingCats[r.categoria] || []).push(r);
-    });
+    todos.forEach(function (r) { (rankingCats[r.categoria] = rankingCats[r.categoria] || []).push(r); });
     Object.keys(rankingCats).forEach(function (k) { rankingCats[k].sort(function (a, b) { return b.pontos - a.pontos; }); });
   } catch (e) { rankingCats = {}; }
   montarFiltrosRanking(); desenharRankingEsq(); desenharPainel();
 }
 
 $('btnRankEsq').onclick = function () {
-  // abre já no modo e nível em que a pessoa está jogando
   filtroModo = modo;
   filtroNivelId = NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].id;
   $('rankEsq').classList.toggle('aberto');
@@ -956,7 +1010,7 @@ function montarModelos() {
   });
 }
 
-// miniaturas dos cenários: pequenos desenhos feitos na hora
+// miniaturas dos cenários: desenhos pequenos feitos na hora
 function miniaturaCenario(canvas, tipo) {
   canvas.width = 160; canvas.height = 90;
   const g = canvas.getContext('2d');
@@ -1031,23 +1085,10 @@ ligar('cSens', 'sens', 'num');
 
 // ajustes de alvo na tela de níveis
 $('aEscala').oninput = function () { cfg.escala = Number($('aEscala').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
+$('pTam').oninput    = function () { cfg.pers.tam = Number($('pTam').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
 $('pTempo').oninput  = function () { cfg.pers.tempo = Number($('pTempo').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
 $('pMov').onchange   = function () { cfg.pers.mov = $('pMov').value; salvarCfg(); montarNiveis(); agendarNuvem(); };
 $('pVel').oninput    = function () { cfg.pers.vel = Number($('pVel').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
-
-// o tamanho do alvo personalizado fica logo abaixo, na mesma tela
-(function acrescentarTamanhoPers() {
-  const linha = document.createElement('div');
-  linha.className = 'linha';
-  linha.innerHTML = '<label>Tamanho do alvo</label><input type="range" id="pTam" min="20" max="160" step="2"><span class="val" id="vPTam"></span>';
-  $('ajustesPers').insertBefore(linha, $('ajustesPers').firstChild);
-  $('pTam').oninput = function () { cfg.pers.tam = Number($('pTam').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
-})();
-const montarNiveisBase = montarNiveis;
-montarNiveis = function () {
-  montarNiveisBase();
-  $('pTam').value = cfg.pers.tam; $('vPTam').textContent = cfg.pers.tam + ' px';
-};
 
 document.querySelectorAll('.aba').forEach(a => {
   a.onclick = () => {
@@ -1059,6 +1100,41 @@ document.querySelectorAll('.aba').forEach(a => {
 });
 
 function abrirConfig(origem) { veioDe = origem; refletirCfg(); $('msgLimpar').textContent = ''; mostrar('telaConfig'); }
+
+/* ---------- Upload da imagem de fundo ---------- */
+$('btnFundoUp').onclick = function () { $('inputFundo').click(); };
+
+$('inputFundo').onchange = function () {
+  const arq = this.files && this.files[0];
+  if (!arq) return;
+  if (!arq.type.startsWith('image/')) { $('msgFundo').textContent = 'Escolha um arquivo de imagem.'; return; }
+  const leitor = new FileReader();
+  leitor.onload = function () {
+    const im = new Image();
+    im.onload = function () {
+      const max = 1600, r = Math.min(1, max / Math.max(im.width, im.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(im.width * r); cv.height = Math.round(im.height * r);
+      cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+      const dados = cv.toDataURL('image/jpeg', 0.82);
+      try {
+        localStorage.setItem('cs9-fundo-img', dados);
+        const pronta = new Image();
+        pronta.onload = function () { imagemFundo = pronta; $('msgFundo').textContent = 'Imagem aplicada. Ela fica salva neste navegador.'; };
+        pronta.src = dados;
+      } catch (e) { $('msgFundo').textContent = 'A imagem é grande demais para guardar. Tente uma menor.'; }
+    };
+    im.src = leitor.result;
+  };
+  leitor.readAsDataURL(arq);
+  this.value = '';
+};
+
+$('btnFundoLimpar').onclick = function () {
+  try { localStorage.removeItem('cs9-fundo-img'); } catch (e) {}
+  imagemFundo = null;
+  $('msgFundo').textContent = 'Imagem removida. Voltou para o cenário escolhido.';
+};
 
 /* ---------- Botões do jogo ---------- */
 $('btnJogarGrande').onclick = () => mostrar('telaModo');
@@ -1083,7 +1159,7 @@ $('btnLimpar').onclick = () => {
 };
 
 $('btnContinuar').onclick = continuar;
-$('btnReiniciar').onclick = () => { limparAlvo(); alvoFps = null; if (document.pointerLockElement) document.exitPointerLock(); iniciar(); };
+$('btnReiniciar').onclick = () => { sairDaPartida(); iniciar(); };
 $('btnMenu1').onclick = irParaNiveis;
 $('btnPausa').onclick = pausar;
 
