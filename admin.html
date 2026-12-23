@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administrador, Treino de Mira CS</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { overflow:auto; }
+  .adm { max-width:900px; margin:0 auto; padding:30px 20px; }
+  .adm h1 { letter-spacing:3px; }
+  .adm h1 span { color:#f0a30a; }
+  .caixa { background:#121923; border:1px solid #2a3547; border-radius:14px; padding:18px; margin-top:16px; }
+  table.adm-t { width:100%; border-collapse:collapse; font-size:14px; }
+  table.adm-t th { text-align:left; color:#8b98a8; font-size:12px; letter-spacing:1px; padding:8px 6px; border-bottom:1px solid #2a3547; }
+  table.adm-t td { padding:10px 6px; border-bottom:1px solid #1f2937; }
+  .resumo { display:flex; gap:12px; flex-wrap:wrap; }
+  .resumo div { flex:1; min-width:150px; background:#161d27; border-radius:10px; padding:14px; text-align:center; }
+  .resumo b { font-size:28px; color:#f0a30a; display:block; }
+  .resumo small { color:#8b98a8; letter-spacing:1px; }
+  .rem { background:#33150f; color:#e74c3c; border:0; border-radius:6px; padding:6px 10px; cursor:pointer; font-weight:700; }
+  .rem:hover { background:#4d1d14; }
+  .msg { color:#8b98a8; text-align:center; padding:30px; }
+</style>
+</head>
+<body>
+<div class="adm">
+  <h1>PAINEL DO <span>ADMINISTRADOR</span></h1>
+  <div id="conteudo" class="msg">Carregando...</div>
+</div>
+
+<script type="module" src="nuvem.js"></script>
+<script>
+function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+const raiz = document.getElementById('conteudo');
+
+function formatar(ms) {
+  if (!ms) return '-';
+  const d = new Date(ms);
+  return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+}
+
+function telaLogin(erro) {
+  raiz.className = '';
+  raiz.innerHTML =
+    '<div class="caixa"><p>Entre com a conta de administrador.</p>' +
+    '<input class="campo" id="aEmail" type="email" placeholder="E-mail">' +
+    '<input class="campo" id="aSenha" type="password" placeholder="Senha">' +
+    '<button class="btn" id="aEntrar">ENTRAR</button>' +
+    '<p style="color:#e74c3c">' + esc(erro || '') + '</p>' +
+    '<p><a href="index.html" style="color:#8b98a8">Voltar ao jogo</a></p></div>';
+  document.getElementById('aEntrar').onclick = async () => {
+    try { await Nuvem.entrar(document.getElementById('aEmail').value, document.getElementById('aSenha').value); }
+    catch (e) { telaLogin(e.message); }
+  };
+}
+
+async function telaAdmin() {
+  raiz.className = '';
+  raiz.innerHTML = '<div class="msg">Carregando jogadores...</div>';
+  let lista;
+  try { lista = await Nuvem.listarJogadores(); }
+  catch (e) { raiz.innerHTML = '<div class="msg">Não foi possível carregar. Confira as regras do banco.</div>'; return; }
+
+  lista.sort((a, b) => (b.ultimoAcesso || 0) - (a.ultimoAcesso || 0));
+  const total = lista.length;
+  const partidas = lista.reduce((s, j) => s + (j.partidas || 0), 0);
+  const hoje = Date.now() - 24 * 3600 * 1000;
+  const ativos = lista.filter(j => (j.ultimoAcesso || 0) > hoje).length;
+
+  const linhas = lista.map(j =>
+    '<tr><td>' + esc(j.nome) + '</td><td>' + esc(j.email) + '</td><td>' + (j.partidas || 0) + '</td><td>' + formatar(j.criadoEm) + '</td><td>' + formatar(j.ultimoAcesso) + '</td>' +
+    '<td><button class="rem" data-uid="' + esc(j.uid) + '" data-nome="' + esc(j.nome) + '">Remover</button></td></tr>'
+  ).join('');
+
+  raiz.innerHTML =
+    '<div class="resumo"><div><b>' + total + '</b><small>JOGADORES</small></div><div><b>' + partidas + '</b><small>PARTIDAS</small></div><div><b>' + ativos + '</b><small>ATIVOS EM 24H</small></div></div>' +
+    '<div class="caixa"><table class="adm-t"><tr><th>NOME</th><th>E-MAIL</th><th>PARTIDAS</th><th>CRIADO EM</th><th>ÚLTIMO ACESSO</th><th></th></tr>' + linhas + '</table></div>' +
+    '<p style="color:#5d6b7d;font-size:13px">Senhas não aparecem aqui porque ficam só no Firebase, criptografadas. Remover apaga o progresso e o ranking do jogador. Para apagar a conta de login em si, use Authentication no console do Firebase.</p>' +
+    '<p><a href="index.html" style="color:#f0a30a">Voltar ao jogo</a> · <a href="#" id="aSair" style="color:#8b98a8">Sair</a></p>';
+
+  document.querySelectorAll('.rem').forEach(b => {
+    b.onclick = async () => {
+      if (!confirm('Remover ' + b.dataset.nome + '? O progresso e o ranking dele serão apagados.')) return;
+      await Nuvem.removerJogador(b.dataset.uid);
+      telaAdmin();
+    };
+  });
+  document.getElementById('aSair').onclick = e => { e.preventDefault(); Nuvem.sair(); };
+}
+
+function iniciar() {
+  Nuvem.aoMudarLogin = function (user) {
+    if (!user) { telaLogin(); return; }
+    if (!Nuvem.ehAdmin) {
+      raiz.className = 'msg';
+      raiz.innerHTML = 'Acesso negado. Esta página é só do administrador.<br><br><a href="index.html" style="color:#f0a30a">Voltar ao jogo</a>';
+      return;
+    }
+    telaAdmin();
+  };
+  Nuvem.aoMudarLogin(Nuvem.usuario);
+}
+if (window.Nuvem) iniciar(); else addEventListener('nuvem-pronta', iniciar);
+</script>
+</body>
+</html>

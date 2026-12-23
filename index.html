@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treino de Mira CS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Login e cadastro -->
+<div class="tela ativa" id="telaLogin" style="z-index:100">
+  <h1 class="titulo">TREINO DE <span>MIRA</span></h1>
+  <p class="sub" id="loginSub">Entre na sua conta para salvar seu progresso</p>
+  <div class="caixa-login">
+    <input class="campo" id="lNome" type="text" placeholder="Seu nome" style="display:none">
+    <input class="campo" id="lEmail" type="email" placeholder="E-mail">
+    <input class="campo" id="lSenha" type="password" placeholder="Senha">
+    <input class="campo" id="lCodigo" type="text" placeholder="Código de convite" style="display:none">
+    <div class="erro-login" id="lErro"></div>
+    <button class="btn" id="lEnviar">ENTRAR</button>
+    <div><a href="#" id="lTrocar" class="link-login">Ainda não tenho conta</a></div>
+    <div><a href="#" id="lEsqueci" class="link-login">Esqueci a senha</a></div>
+  </div>
+</div>
+
+<div class="barra" id="barra"></div>
+<div id="jogo"></div>
+
+<div id="hud">
+  <div class="stat"><small>ALVOS</small><span id="sAlvos">0/30</span></div>
+  <div class="stat"><small>ACERTOS</small><span id="sAcertos">0</span></div>
+  <div class="stat"><small>ERROS</small><span id="sErros">0</span></div>
+  <button id="btnPausa">⏸ Pausar (Esc)</button>
+</div>
+
+<!-- Bússola da primeira pessoa -->
+<div id="bussola">
+  <div id="bussolaFaixa"></div>
+  <div id="bussolaCentro"></div>
+  <div id="bussolaAlvo"></div>
+</div>
+<div id="setaEsq" class="seta">◀</div>
+<div id="setaDir" class="seta">▶</div>
+
+<!-- A arma é desenhada pelo armas.js dentro desta caixa -->
+<div id="arma"></div>
+<canvas id="mira"></canvas>
+<div class="dica" id="dica"></div>
+
+<!-- Barra do usuário -->
+<div id="barraUsuario">
+  <span id="usuarioNome"></span>
+  <a href="admin.html" id="linkAdmin" style="display:none">Administrador</a>
+  <button id="btnSair">Sair</button>
+</div>
+
+<!-- Ranking fixo na esquerda -->
+<button id="btnRankEsq" title="Ranking">🏆</button>
+<aside id="rankEsq">
+  <div class="painel-topo">
+    <h2>Ranking</h2>
+    <button id="fecharRankEsq">✕</button>
+  </div>
+  <div id="rankEsqCorpo"></div>
+</aside>
+
+<!-- Painel de evolução (direita) -->
+<button id="btnPainel" title="Evolução">📊</button>
+<aside id="painel">
+  <div class="painel-topo">
+    <h2>Sua evolução</h2>
+    <button id="fecharPainel">✕</button>
+  </div>
+  <div id="painelCorpo"></div>
+</aside>
+
+<!-- Música do lobby -->
+<button id="btnMusica" title="Música">🎵</button>
+
+<!-- Tela inicial: só o botão Jogar -->
+<div class="tela" id="telaInicio">
+  <h1 class="titulo">TREINO DE <span>MIRA</span></h1>
+  <p class="sub">Counter-Strike · reflexo e precisão</p>
+  <button class="jogar" id="btnJogarGrande">
+    <span class="jogar-brilho"></span>
+    <span class="jogar-texto">▶ JOGAR</span>
+  </button>
+</div>
+
+<!-- Escolha do modo -->
+<div class="tela" id="telaModo">
+  <h1 class="titulo pequeno">COMO VOCÊ QUER <span>TREINAR?</span></h1>
+  <p class="sub">Escolha o modo de jogo</p>
+  <div class="modos">
+    <div class="modo-card" id="modoLivre">
+      <div class="modo-icone">🖱️</div>
+      <h3>MIRA LIVRE</h3>
+      <p>O cursor se move pela tela e você clica nos alvos. Bom para treinar precisão.</p>
+    </div>
+    <div class="modo-card" id="modoPrimeira">
+      <div class="modo-icone">🎯</div>
+      <h3>PRIMEIRA PESSOA</h3>
+      <p>A mira fica fixa no centro e você gira a visão, como no CS. Alvos à frente e nos lados.</p>
+    </div>
+  </div>
+  <button class="btn sec peq" id="btnVoltarModo">← Voltar</button>
+</div>
+
+<!-- Escolha de nível -->
+<div class="tela" id="telaNiveis">
+  <h1 class="titulo pequeno">ESCOLHA O <span>NÍVEL</span></h1>
+  <p class="sub" id="subNiveis">Acerte 70% ou mais para liberar o próximo</p>
+  <div class="niveis" id="niveis"></div>
+  <div class="desc" id="desc"></div>
+  <div>
+    <button class="btn" id="btnComecar">COMEÇAR</button>
+    <button class="btn sec" id="btnConfigMenu">⚙ CONFIGURAÇÕES</button>
+    <button class="btn sec" id="btnEscolherArma">🔫 ARMA: <span id="armaAtualNome">AK-47</span></button>
+  </div>
+  <button class="btn sec peq" id="btnVoltarNiveis">← Trocar modo</button>
+  <div class="recorde" id="recorde"></div>
+</div>
+
+<!-- Escolha de arma -->
+<div class="tela" id="telaArmas">
+  <h1 class="titulo pequeno">ESCOLHA SUA <span>ARMA</span></h1>
+  <p class="sub">Cada arma atira em um ritmo diferente</p>
+  <div class="armas-grade" id="armasGrade"></div>
+  <div class="desc" id="armaInfo"></div>
+  <button class="btn" id="btnArmaOk">CONFIRMAR</button>
+</div>
+
+<!-- Pronto para começar (primeira pessoa precisa de um clique) -->
+<div class="tela" id="telaPronto">
+  <h1 class="titulo pequeno">PRONTO?</h1>
+  <p class="sub">Clique em qualquer lugar da tela para prender o mouse e começar.<br>Aperte Esc quando quiser pausar.</p>
+  <button class="btn" id="btnPronto">CLIQUE PARA COMEÇAR</button>
+</div>
+
+<!-- Pausa -->
+<div class="tela" id="telaPausa">
+  <h1 class="titulo">PAUSADO</h1>
+  <p class="sub">O jogo está parado</p>
+  <button class="btn" id="btnContinuar">CONTINUAR</button>
+  <button class="btn sec" id="btnReiniciar">REINICIAR</button>
+  <button class="btn sec" id="btnConfigPausa">⚙ CONFIGURAÇÕES</button>
+  <button class="btn sec" id="btnMenu1">VOLTAR AO MENU</button>
+</div>
+
+<!-- Configurações -->
+<div class="tela" id="telaConfig">
+  <h1 class="titulo pequeno">CONFIGURAÇÕES</h1>
+  <div class="painel-cfg">
+    <div class="abas">
+      <div class="aba sel" data-aba="abaMira">🎯 Mira</div>
+      <div class="aba" data-aba="abaSom">🔊 Som</div>
+      <div class="aba" data-aba="abaJogo">🎮 Jogo</div>
+    </div>
+
+    <div class="conteudo ativa" id="abaMira">
+      <div class="previa"><canvas id="previa" width="200" height="120"></canvas></div>
+      <div style="font-weight:600;margin-top:6px">Modelo da mira</div>
+      <div class="modelos" id="modelos"></div>
+      <div class="linha"><label>Cor</label><input type="color" id="cCor"></div>
+      <div class="linha"><label>Tamanho</label><input type="range" id="cTam" min="2" max="30"><span class="val" id="vTam"></span></div>
+      <div class="linha"><label>Espessura</label><input type="range" id="cEsp" min="1" max="6"><span class="val" id="vEsp"></span></div>
+      <div class="linha"><label>Vazio no meio</label><input type="range" id="cGap" min="0" max="16"><span class="val" id="vGap"></span></div>
+      <div class="linha"><label>Transparência</label><input type="range" id="cOpa" min="20" max="100"><span class="val" id="vOpa"></span></div>
+      <label class="chk"><input type="checkbox" id="cContorno"> Contorno preto</label>
+    </div>
+
+    <div class="conteudo" id="abaSom">
+      <label class="chk"><input type="checkbox" id="cSom"> Som de tiro ligado</label>
+      <div class="linha"><label>Volume</label><input type="range" id="cVol" min="0" max="100"><span class="val" id="vVol"></span></div>
+      <div style="text-align:center"><button class="btn sec peq" id="btnTestar">🔊 Testar som</button></div>
+    </div>
+
+    <div class="conteudo" id="abaJogo">
+      <label class="chk"><input type="checkbox" id="cArma"> Mostrar a arma na tela</label>
+      <div class="linha"><label>Sensibilidade (Primeira Pessoa)</label><input type="range" id="cSens" min="1" max="20"><span class="val" id="vSens"></span></div>
+      <div style="text-align:center;margin-top:20px">
+        <button class="btn sec peq" id="btnLimpar">Apagar histórico e recordes</button>
+      </div>
+      <div style="text-align:center;color:#8b98a8;font-size:13px;margin-top:8px" id="msgLimpar"></div>
+    </div>
+
+    <div class="rodape">
+      <button class="btn peq" id="btnVoltarConfig">← VOLTAR</button>
+      <button class="btn sec peq" id="btnPadrao">Restaurar padrão</button>
+    </div>
+  </div>
+</div>
+
+<!-- Fim da partida -->
+<div class="tela" id="telaFim">
+  <h1 class="titulo" id="fimTitulo">RESULTADO</h1>
+  <p class="sub" id="fimResumo"></p>
+  <p id="fimDica" class="fim-dica"></p>
+  <div>
+    <button class="btn" id="btnProximo" style="display:none">PRÓXIMO NÍVEL ▶</button>
+    <button class="btn" id="btnDenovo">JOGAR DE NOVO</button>
+    <button class="btn sec" id="btnMenu2">VOLTAR AO MENU</button>
+  </div>
+</div>
+
+<!-- A ordem importa: nuvem, depois o jogo, depois as armas -->
+<script type="module" src="nuvem.js"></script>
+<script src="script.js"></script>
+<script src="armas.js"></script>
+</body>
+</html>
