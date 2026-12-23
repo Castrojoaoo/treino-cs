@@ -1,9 +1,24 @@
+/* =====================================================
+   NÍVEIS
+   tam = tamanho do alvo em pixels (na mira livre)
+   tempo = quanto o alvo fica na tela, em milissegundos
+   mov = parado, horizontal, vertical ou ambos
+   vel = velocidade do movimento, de 1 a 10
+   ===================================================== */
 const NIVEIS = [
-  { nome:'Fácil',   tam:90, tempo:2500, info:'Alvo grande e bastante tempo. Ideal para começar.' },
-  { nome:'Médio',   tam:65, tempo:1700, info:'Alvo menor e menos tempo. Pegando o ritmo.' },
-  { nome:'Difícil', tam:46, tempo:1100, info:'Alvo pequeno e rápido. Exige mira firme.' },
-  { nome:'Pro',     tam:32, tempo:750,  info:'Alvo minúsculo e muito rápido. Para quem quer treinar de verdade.' }
+  { id:'n1', nome:'Iniciante', tam:110, tempo:3200, mov:'parado',     vel:0, info:'Alvo enorme e muito tempo. Para aprender o jogo.' },
+  { id:'n2', nome:'Fácil',     tam:90,  tempo:2500, mov:'parado',     vel:0, info:'Alvo grande e bastante tempo. Ideal para começar.' },
+  { id:'n3', nome:'Médio',     tam:65,  tempo:1800, mov:'parado',     vel:0, info:'Alvo menor e menos tempo. Pegando o ritmo.' },
+  { id:'n4', nome:'Difícil',   tam:48,  tempo:1300, mov:'parado',     vel:0, info:'Alvo pequeno e rápido. Exige mira firme.' },
+  { id:'n5', nome:'Em movimento', tam:70, tempo:2200, mov:'horizontal', vel:3, info:'Alvo que anda de um lado para o outro. Acompanhe e atire.' },
+  { id:'n6', nome:'Veloz',     tam:56,  tempo:1800, mov:'ambos',      vel:5, info:'Alvo se mexendo para os lados e para cima e para baixo.' },
+  { id:'n7', nome:'Pro',       tam:40,  tempo:1300, mov:'ambos',      vel:7, info:'Alvo pequeno, rápido e se mexendo muito. Para quem quer treinar de verdade.' },
+  { id:'n8', nome:'Lendário',  tam:30,  tempo:1000, mov:'ambos',      vel:9, info:'Alvo minúsculo, veloz e imprevisível. O nível mais difícil.' },
+  { id:'pers', nome:'Personalizado', tam:70, tempo:2000, mov:'horizontal', vel:4, info:'Você escolhe o tamanho, o tempo, a movimentação e a velocidade.', personalizado:true }
 ];
+const IDX_PERS = NIVEIS.length - 1;           // posição do nível personalizado
+const NIVEIS_PRONTOS = NIVEIS.length - 1;     // quantos níveis têm desafio de liberar
+
 const TOTAL = 30;
 const META = 70;
 const NOMES_MODO = { livre:'Mira Livre', fps:'Primeira Pessoa' };
@@ -17,7 +32,19 @@ const MODELOS = [
   { id:'circcruz', nome:'Círculo com cruz' }
 ];
 
-const PADRAO = { modelo:'classica', cor:'#39ff6a', tam:8, esp:2, gap:4, opa:100, contorno:true, som:true, vol:60, arma:true, sens:8 };
+const CENARIOS = [
+  { id:'campo',   nome:'Campo' },
+  { id:'espaco',  nome:'Espaço' },
+  { id:'estadio', nome:'Estádio' },
+  { id:'deserto', nome:'Deserto' }
+];
+
+const PADRAO = {
+  modelo:'classica', cor:'#39ff6a', tam:8, esp:2, gap:4, opa:100, contorno:true,
+  som:true, vol:60, arma:true, sens:8, cenario:'campo',
+  escala:100,                                        // tamanho do alvo, em %
+  pers:{ tam:70, tempo:2000, mov:'horizontal', vel:4 } // nível personalizado
+};
 
 const $ = id => document.getElementById(id);
 const jogo = $('jogo'), arma = $('arma'), mira = $('mira');
@@ -29,11 +56,24 @@ function ler(chave, padrao) {
 }
 function gravar(chave, valor) { localStorage.setItem(chave, JSON.stringify(valor)); }
 
-let cfg = Object.assign({}, PADRAO, ler('cs7-config', {}));
+let cfg = Object.assign({}, PADRAO, ler('cs8-config', {}));
+cfg.pers = Object.assign({}, PADRAO.pers, cfg.pers || {});
 let historico = [];
 let liberado = { livre:0, fps:0 };
 
-function salvarCfg() { gravar('cs7-config', cfg); }
+function salvarCfg() { gravar('cs8-config', cfg); }
+
+/* ---------- Nível efetivo: junta o nível, o tamanho e o que é personalizado ---------- */
+function nivelEfetivo(i) {
+  const base = NIVEIS[i];
+  if (base.personalizado) {
+    return {
+      id:'pers', nome:'Personalizado', tam:cfg.pers.tam, tempo:cfg.pers.tempo * 100,
+      mov:cfg.pers.mov, vel:cfg.pers.vel, personalizado:true
+    };
+  }
+  return Object.assign({}, base, { tam: Math.round(base.tam * cfg.escala / 100) });
+}
 
 /* ---------- Desenho da mira ---------- */
 function desenharMira(canvas, c, S) {
@@ -100,11 +140,15 @@ let modo = 'livre';
 let nivel = 0, rodando = false, pausado = false, veioDe = 'telaNiveis';
 let criados, acertos, erros, tempos, alvo, timer, inicio, tRestante, tFim;
 let mx = innerWidth / 2, my = innerHeight / 2;
+let rafMov = 0;
 
 function mostrar(id) {
   document.querySelectorAll('.tela').forEach(t => t.classList.remove('ativa'));
   if (id) $(id).classList.add('ativa');
 }
+
+// chave de cada categoria do ranking: modo + nível (o personalizado não entra no ranking)
+function chaveCategoria(m, idxNivel) { return m + '_' + NIVEIS[idxNivel].id; }
 
 function melhorDoNivel(n) {
   const p = historico.filter(h => h.nivel === n && (h.modo || 'livre') === modo);
@@ -117,20 +161,38 @@ function montarNiveis() {
   const lib = liberado[modo];
   const c = $('niveis'); c.innerHTML = '';
   NIVEIS.forEach((n, i) => {
-    const bloq = i > lib;
+    const pers = !!n.personalizado;
+    const bloq = !pers && i > lib;
     const d = document.createElement('div');
-    d.className = 'nivel' + (i === nivel ? ' sel' : '') + (bloq ? ' bloq' : '');
-    d.innerHTML = (bloq ? '<span class="cad">🔒</span>' : '') + '<b>' + n.nome + '</b><small>' + n.tam + ' px · ' + (n.tempo / 1000) + ' s</small>';
+    d.className = 'nivel' + (i === nivel ? ' sel' : '') + (bloq ? ' bloq' : '') + (pers ? ' pers' : '');
+    const e = nivelEfetivo(i);
+    const resumo = pers ? 'Você escolhe' : e.tam + ' px · ' + (e.tempo / 1000) + ' s';
+    d.innerHTML = (bloq ? '<span class="cad">🔒</span>' : '') + '<b>' + n.nome + '</b><small>' + resumo + '</small>';
     d.onclick = () => {
       if (bloq) { $('desc').textContent = 'Bloqueado. Acerte ' + META + '% ou mais no nível ' + NIVEIS[i - 1].nome + ' para liberar.'; return; }
       nivel = i; montarNiveis();
     };
     c.appendChild(d);
   });
-  if (nivel > lib) nivel = lib;
-  $('desc').textContent = NIVEIS[nivel].info;
-  const r = melhorDoNivel(nivel);
-  $('recorde').textContent = r ? 'Seu melhor neste nível: ' + r.precisao + '% de precisão · ' + r.medio + ' ms' : 'Sem recorde neste nível ainda.';
+  if (nivel > lib && !NIVEIS[nivel].personalizado) nivel = lib;
+
+  const atual = NIVEIS[nivel];
+  const efet = nivelEfetivo(nivel);
+  const movTxt = { parado:'alvo parado', horizontal:'move na horizontal', vertical:'move na vertical', ambos:'move na horizontal e na vertical' }[efet.mov];
+  $('desc').textContent = atual.info + (atual.personalizado ? '' : ' (' + movTxt + (efet.vel ? ', velocidade ' + efet.vel : '') + ')');
+
+  // controles de ajuste
+  const pers = !!atual.personalizado;
+  $('ajustes').style.display = pers ? 'none' : 'block';
+  $('ajustesPers').style.display = pers ? 'block' : 'none';
+  $('aEscala').value = cfg.escala; $('vEscala').textContent = cfg.escala + '%';
+  $('pTempo').value = Math.round(cfg.pers.tempo); $('vPTempo').textContent = (cfg.pers.tempo / 10).toFixed(1) + ' s';
+  $('pMov').value = cfg.pers.mov;
+  $('pVel').value = cfg.pers.vel; $('vPVel').textContent = cfg.pers.vel;
+
+  const r = pers ? null : melhorDoNivel(nivel);
+  $('recorde').textContent = pers ? 'O nível personalizado não entra no ranking, mas conta no seu histórico.' :
+    (r ? 'Seu melhor neste nível: ' + r.precisao + '% de precisão · ' + r.medio + ' ms' : 'Sem recorde neste nível ainda.');
 }
 
 function ligarCS(sim) {
@@ -141,7 +203,9 @@ function ligarCS(sim) {
   $('hud').classList.toggle('ativa', sim);
   $('bussola').classList.toggle('ativa', sim && fps);
   $('dica').classList.toggle('ativa', sim);
-  $('dica').textContent = fps ? 'Mova o mouse para girar a visão e clique para atirar. Esc pausa.' : 'Clique nos alvos antes que sumam. Esc pausa o jogo.';
+  $('dica').textContent = fps
+    ? 'Mova o mouse para girar a visão e clique para atirar. Com a AWP, o botão direito abre a luneta. Esc pausa.'
+    : 'Clique nos alvos antes que sumam. Esc pausa o jogo.';
   $('btnPainel').style.display = sim ? 'none' : 'block';
   document.body.style.cursor = sim ? 'none' : 'default';
   jogo.classList.toggle('fps', fps);
@@ -167,8 +231,6 @@ function atirar() {
   tocarTiro();
   arma.classList.remove('tiro'); void arma.offsetWidth; arma.classList.add('tiro');
 }
-
-function apontarArma() {}
 
 /* ---------- Fluxo da partida ---------- */
 function prepararPartida() {
@@ -200,20 +262,60 @@ function proximo() {
   if (modo === 'fps') novoAlvoFps(); else novoAlvoLivre();
 }
 
+/* ---------- Movimento dos alvos (vale nos dois modos) ----------
+   O alvo guarda uma velocidade em x e y. A cada quadro ele anda
+   e quica quando chega na borda da área de jogo. */
+function velocidadePorNivel(n) {
+  // velocidade 1 a 10 vira pixels por segundo
+  return n.vel * 55;
+}
+
+function criarMovimento(n) {
+  const v = velocidadePorNivel(n);
+  const dir = () => (Math.random() < 0.5 ? -1 : 1);
+  return {
+    vx: (n.mov === 'horizontal' || n.mov === 'ambos') ? v * dir() * (0.7 + Math.random() * 0.6) : 0,
+    vy: (n.mov === 'vertical'   || n.mov === 'ambos') ? v * dir() * (0.7 + Math.random() * 0.6) : 0
+  };
+}
+
 function novoAlvoLivre() {
-  const n = NIVEIS[nivel];
+  const n = nivelEfetivo(nivel);
   const a = document.createElement('div');
   a.className = 'alvo';
   a.style.width = a.style.height = n.tam + 'px';
+  const minY = 90, maxY = innerHeight - n.tam - 40;
   const x = 20 + Math.random() * (innerWidth - n.tam - 40);
-  const y = Math.max(90, 90 + Math.random() * (innerHeight - n.tam - 380));
+  const y = minY + Math.random() * Math.max(10, maxY - minY);
   a.style.left = x + 'px'; a.style.top = y + 'px';
   a.onmousedown = e => { e.stopPropagation(); if (modo === 'livre') acertar(e.clientX, e.clientY); };
   jogo.appendChild(a);
-  alvo = a; inicio = performance.now(); tRestante = n.tempo;
+  alvo = a;
+  a._x = x; a._y = y; a._tam = n.tam;
+  Object.assign(a, criarMovimento(n));
+  a._ultimo = performance.now();
+  inicio = performance.now(); tRestante = n.tempo;
   tFim = performance.now() + n.tempo;
   timer = setTimeout(perder, n.tempo);
   mx = x + n.tam / 2; my = y + n.tam / 2;
+  if (a.vx || a.vy) { cancelAnimationFrame(rafMov); rafMov = requestAnimationFrame(moverLivre); }
+}
+
+function moverLivre(agora) {
+  const a = alvo;
+  if (!a || !a._tam || modo !== 'livre' || !rodando) return;
+  if (!pausado) {
+    const dt = Math.min(0.05, (agora - a._ultimo) / 1000);
+    a._ultimo = agora;
+    a._x += a.vx * dt; a._y += a.vy * dt;
+    const maxX = innerWidth - a._tam - 10, maxY = innerHeight - a._tam - 20, minX = 10, minY = 80;
+    if (a._x < minX) { a._x = minX; a.vx = Math.abs(a.vx); }
+    if (a._x > maxX) { a._x = maxX; a.vx = -Math.abs(a.vx); }
+    if (a._y < minY) { a._y = minY; a.vy = Math.abs(a.vy); }
+    if (a._y > maxY) { a._y = maxY; a.vy = -Math.abs(a.vy); }
+    a.style.left = a._x + 'px'; a.style.top = a._y + 'px';
+  } else { a._ultimo = agora; }
+  rafMov = requestAnimationFrame(moverLivre);
 }
 
 function acertar(x, y) {
@@ -233,6 +335,7 @@ function perder() {
 
 function limparAlvo() {
   clearTimeout(timer);
+  cancelAnimationFrame(rafMov);
   if (alvo && alvo.remove) alvo.remove();
   alvo = null;
 }
@@ -244,16 +347,20 @@ jogo.onmousedown = e => {
   }
 };
 /* =====================================================
-   PRIMEIRA PESSOA: câmera com yaw e pitch, alvos numa faixa de 180 graus
+   PRIMEIRA PESSOA
+   A câmera gira na horizontal (yaw) e na vertical (pitch).
+   Os alvos ficam numa faixa de 180 graus à frente.
+   A luneta (AWP) reduz o campo de visão: 2x ou 4x.
    ===================================================== */
-const FOV_H = 90 * Math.PI / 180;
+const FOV_BASE = 90 * Math.PI / 180;
 const LIMITE_YAW = Math.PI / 2;
 const LIMITE_PITCH = 40 * Math.PI / 180;
 
 let yaw = 0, pitch = 0;
 let alvoFps = null;
-let cenaAtiva = false, rafId = 0;
+let cenaAtiva = false, rafId = 0, ultimoQuadro = 0;
 let mouseTravado = false;
+let zoom = 1;                       // 1 = sem luneta, 2 ou 4 = com luneta
 
 const canvasCena = document.createElement('canvas');
 canvasCena.id = 'cenario';
@@ -264,7 +371,8 @@ function ajustarCanvas() { canvasCena.width = innerWidth; canvasCena.height = in
 addEventListener('resize', ajustarCanvas);
 ajustarCanvas();
 
-function foco() { return (canvasCena.width / 2) / Math.tan(FOV_H / 2); }
+// o campo de visão diminui com o zoom: quanto maior o zoom, mais perto parece
+function foco() { return (canvasCena.width / 2) / Math.tan(FOV_BASE / 2) * zoom; }
 
 function paraTela(ay, ap) {
   const f = foco();
@@ -279,39 +387,182 @@ function paraTela(ay, ap) {
 }
 
 function iniciarCena() {
-  yaw = 0; pitch = 0; alvoFps = null;
+  yaw = 0; pitch = 0; alvoFps = null; zoom = 1;
+  if (typeof atualizarLuneta === 'function') atualizarLuneta();
   ajustarCanvas();
+  ultimoQuadro = performance.now();
   if (!cenaAtiva) { cenaAtiva = true; rafId = requestAnimationFrame(desenharCena); }
 }
 
 function pararCena() { cenaAtiva = false; cancelAnimationFrame(rafId); }
 
-function desenharCena() {
-  if (!cenaAtiva) return;
-  const W = canvasCena.width, H = canvasCena.height;
-  const hz = H / 2 + Math.tan(pitch) * foco();
+/* ---------- Cenários de fundo ----------
+   Cada cenário desenha o céu, o chão e detalhes, e usa o yaw para
+   deslizar o fundo quando a câmera gira, dando sensação de 3D. */
+function pseudo(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); }
 
-  const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
-  ceu.addColorStop(0, '#0b1018'); ceu.addColorStop(1, '#223148');
-  ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
-  const chao = ctx.createLinearGradient(0, hz, 0, H);
-  chao.addColorStop(0, '#2a3341'); chao.addColorStop(1, '#10151d');
-  ctx.fillStyle = chao; ctx.fillRect(0, Math.max(0, hz), W, H - Math.max(0, hz));
+function xDoAngulo(a) { return canvasCena.width / 2 + Math.tan(a - yaw) * foco(); }
 
-  ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+function desenharCenario(tipo, W, H, hz) {
   const f = foco();
+  const chaoH = Math.max(0, H - hz);
+
+  if (tipo === 'espaco') {
+    ctx.fillStyle = '#04060d'; ctx.fillRect(0, 0, W, H);
+    // estrelas fixas no mundo
+    for (let i = 0; i < 260; i++) {
+      const a = (pseudo(i) * 2 - 1) * Math.PI * 0.8;
+      const e = (pseudo(i + 500) * 2 - 1) * 0.9;
+      const x = xDoAngulo(a), y = H / 2 - Math.tan(e - pitch) * f * 0.9;
+      if (x < -5 || x > W + 5 || y < -5 || y > H + 5) continue;
+      const br = 0.4 + pseudo(i + 900) * 0.6;
+      ctx.fillStyle = 'rgba(255,255,255,' + br + ')';
+      ctx.fillRect(x, y, 1 + pseudo(i + 40) * 1.6, 1 + pseudo(i + 40) * 1.6);
+    }
+    // nebulosas
+    [[-0.6, '#3b2a6b'], [0.5, '#16487a'], [1.2, '#6b2a55']].forEach(function (n, i) {
+      const x = xDoAngulo(n[0]), y = H / 2 - Math.tan(0.1 * i - pitch) * f * 0.9;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 340);
+      g.addColorStop(0, n[1] + '88'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - 340, y - 340, 680, 680);
+    });
+    // planeta
+    const px = xDoAngulo(0.55), py = H / 2 - Math.tan(0.28 - pitch) * f * 0.9;
+    const gp = ctx.createRadialGradient(px - 30, py - 30, 10, px, py, 110);
+    gp.addColorStop(0, '#e8a96b'); gp.addColorStop(1, '#4a2a18');
+    ctx.fillStyle = gp; ctx.beginPath(); ctx.arc(px, py, 110, 0, 7); ctx.fill();
+    // plataforma de pouso
+    const ch = ctx.createLinearGradient(0, hz, 0, H);
+    ch.addColorStop(0, '#1a1f2b'); ch.addColorStop(1, '#090b11');
+    ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
+    ctx.strokeStyle = 'rgba(80,160,255,.35)'; ctx.lineWidth = 1;
+  } else if (tipo === 'estadio') {
+    const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
+    ceu.addColorStop(0, '#05070d'); ceu.addColorStop(1, '#1a2438');
+    ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
+    // arquibancada em volta, com a plateia como pontinhos
+    const topo = Math.max(0, hz - 170), base = hz;
+    const arq = ctx.createLinearGradient(0, topo, 0, base);
+    arq.addColorStop(0, '#252b38'); arq.addColorStop(1, '#10141c');
+    ctx.fillStyle = arq; ctx.fillRect(0, topo, W, base - topo);
+    for (let i = 0; i < 420; i++) {
+      const a = (pseudo(i) * 2 - 1) * Math.PI * 0.55;
+      const x = xDoAngulo(a);
+      if (x < 0 || x > W) continue;
+      const y = topo + 6 + pseudo(i + 300) * (base - topo - 12);
+      ctx.fillStyle = 'hsl(' + Math.floor(pseudo(i + 77) * 360) + ',55%,' + (35 + pseudo(i + 9) * 25) + '%)';
+      ctx.fillRect(x, y, 4, 5);
+    }
+    // refletores
+    [-0.7, -0.25, 0.25, 0.7].forEach(function (a) {
+      const x = xDoAngulo(a), y = Math.max(20, topo - 40);
+      const g = ctx.createRadialGradient(x, y, 2, x, y, 150);
+      g.addColorStop(0, 'rgba(255,250,220,.95)'); g.addColorStop(1, 'rgba(255,250,220,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - 150, y - 150, 300, 300);
+    });
+    // gramado listrado
+    const ch = ctx.createLinearGradient(0, hz, 0, H);
+    ch.addColorStop(0, '#2d6a35'); ch.addColorStop(1, '#16381c');
+    ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
+    for (let k = -14; k <= 14; k++) {
+      if (k % 2) continue;
+      const x1 = xDoAngulo(k * 0.09 - 0.045), x2 = xDoAngulo(k * 0.09 + 0.045);
+      ctx.fillStyle = 'rgba(255,255,255,.05)';
+      ctx.beginPath(); ctx.moveTo(x1 * 0.2 + W * 0.4, hz); ctx.lineTo(x2 * 0.2 + W * 0.4, hz); ctx.lineTo(x2 * 1.7 - W * 0.35, H); ctx.lineTo(x1 * 1.7 - W * 0.35, H); ctx.fill();
+    }
+  } else if (tipo === 'deserto') {
+    const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
+    ceu.addColorStop(0, '#2a7bc4'); ceu.addColorStop(1, '#f3c58a');
+    ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
+    // sol
+    const sx = xDoAngulo(0.35), sy = Math.max(40, hz - 190 - Math.tan(pitch) * 0);
+    const gs = ctx.createRadialGradient(sx, sy, 5, sx, sy, 200);
+    gs.addColorStop(0, 'rgba(255,250,210,1)'); gs.addColorStop(0.2, 'rgba(255,225,150,.7)'); gs.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = gs; ctx.fillRect(sx - 200, sy - 200, 400, 400);
+    // dunas distantes, em duas camadas que deslizam em velocidades diferentes
+    [[0.5, '#c98d4e', 90], [0.8, '#a9703a', 60]].forEach(function (c) {
+      ctx.fillStyle = c[1]; ctx.beginPath(); ctx.moveTo(0, hz);
+      for (let x = 0; x <= W; x += 24) {
+        const a = Math.atan((x - W / 2) / f) + yaw;
+        ctx.lineTo(x, hz - 20 - c[2] * (0.5 + 0.5 * Math.sin(a * 3 * c[0] + 1.3)) - 10 * Math.sin(a * 9));
+      }
+      ctx.lineTo(W, hz); ctx.closePath(); ctx.fill();
+    });
+    // chão de areia
+    const ch = ctx.createLinearGradient(0, hz, 0, H);
+    ch.addColorStop(0, '#d9a45f'); ch.addColorStop(1, '#8c5d2c');
+    ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
+    // cactõs no horizonte
+    for (let i = 0; i < 9; i++) {
+      const a = (pseudo(i + 30) * 2 - 1) * Math.PI * 0.45;
+      const x = xDoAngulo(a);
+      if (x < -30 || x > W + 30) continue;
+      const h = 26 + pseudo(i + 3) * 24;
+      ctx.fillStyle = '#2d5a27'; ctx.fillRect(x - 3, hz - h, 6, h);
+      ctx.fillRect(x - 11, hz - h * 0.7, 5, h * 0.35); ctx.fillRect(x + 6, hz - h * 0.55, 5, h * 0.3);
+    }
+  } else {
+    // campo
+    const ceu = ctx.createLinearGradient(0, 0, 0, Math.max(1, hz));
+    ceu.addColorStop(0, '#3f8fd8'); ceu.addColorStop(1, '#bfe3f7');
+    ctx.fillStyle = ceu; ctx.fillRect(0, 0, W, Math.max(0, hz));
+    // nuvens
+    for (let i = 0; i < 7; i++) {
+      const a = (pseudo(i + 11) * 2 - 1) * Math.PI * 0.7;
+      const x = xDoAngulo(a), y = Math.max(30, hz - 160 - pseudo(i) * 120);
+      ctx.fillStyle = 'rgba(255,255,255,.85)';
+      [[0, 0, 34], [30, 8, 26], [-30, 10, 24], [10, -10, 26]].forEach(function (b) { ctx.beginPath(); ctx.arc(x + b[0], y + b[1], b[2], 0, 7); ctx.fill(); });
+    }
+    // colinas distantes
+    [['#5a9a4a', 70, 2], ['#3f7a35', 45, 3.4]].forEach(function (c) {
+      ctx.fillStyle = c[0]; ctx.beginPath(); ctx.moveTo(0, hz);
+      for (let x = 0; x <= W; x += 24) {
+        const a = Math.atan((x - W / 2) / f) + yaw;
+        ctx.lineTo(x, hz - c[1] * (0.5 + 0.5 * Math.sin(a * c[2] + 0.7)) - 6 * Math.sin(a * 11));
+      }
+      ctx.lineTo(W, hz); ctx.closePath(); ctx.fill();
+    });
+    // árvores
+    for (let i = 0; i < 12; i++) {
+      const a = (pseudo(i + 60) * 2 - 1) * Math.PI * 0.5;
+      const x = xDoAngulo(a);
+      if (x < -40 || x > W + 40) continue;
+      const h = 34 + pseudo(i + 5) * 26;
+      ctx.fillStyle = '#5b3a1e'; ctx.fillRect(x - 3, hz - h * 0.5, 6, h * 0.5);
+      ctx.fillStyle = '#2f6b2a'; ctx.beginPath(); ctx.arc(x, hz - h * 0.7, h * 0.38, 0, 7); ctx.fill();
+    }
+    // grama
+    const ch = ctx.createLinearGradient(0, hz, 0, H);
+    ch.addColorStop(0, '#4f9a3c'); ch.addColorStop(1, '#245c1f');
+    ctx.fillStyle = ch; ctx.fillRect(0, Math.max(0, hz), W, chaoH);
+  }
+
+  // linhas do chão em perspectiva: ajudam a sentir profundidade e giro
+  ctx.strokeStyle = tipo === 'espaco' ? 'rgba(80,160,255,.28)' : 'rgba(255,255,255,.10)'; ctx.lineWidth = 1;
   for (let g = -90; g <= 90; g += 10) {
     const a = g * Math.PI / 180;
+    if (Math.abs(a - yaw) >= Math.PI / 2 - 0.05) continue;
     const p = paraTela(a, -0.6);
     if (!p) continue;
-    ctx.beginPath(); ctx.moveTo(W / 2 + Math.tan(a - yaw) * f, hz); ctx.lineTo(p.x, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(xDoAngulo(a), hz); ctx.lineTo(p.x, H); ctx.stroke();
   }
   for (let k = 1; k <= 6; k++) {
     const yy = hz + Math.pow(k, 1.7) * (H - hz) / 20;
     if (yy > H) break;
     ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W, yy); ctx.stroke();
   }
+}
 
+function desenharCena(agora) {
+  if (!cenaAtiva) return;
+  const dt = Math.min(0.05, ((agora || performance.now()) - ultimoQuadro) / 1000);
+  ultimoQuadro = agora || performance.now();
+  const W = canvasCena.width, H = canvasCena.height;
+  const hz = H / 2 + Math.tan(pitch) * foco();
+
+  desenharCenario(cfg.cenario || 'campo', W, H, hz);
+
+  // bordas laterais de 90 graus
   [-LIMITE_YAW, LIMITE_YAW].forEach(a => {
     const pa = paraTela(a * 0.995, 0);
     if (!pa) return;
@@ -321,14 +572,16 @@ function desenharCena() {
   });
 
   if (alvoFps) {
+    if (!pausado && rodando) moverAlvoFps(dt);
     const p = paraTela(alvoFps.yaw, alvoFps.pitch);
     if (p) {
-      const raio = Math.max(6, alvoFps.raio * p.escala);
+      const raio = Math.max(5, alvoFps.raio * p.escala);
       const surgir = Math.min(1, (performance.now() - alvoFps.nasc) / 120);
       desenharAlvo(p.x, p.y, raio * surgir);
     }
     atualizarBussola();
   }
+  if (typeof balancarArma === 'function') balancarArma(dt);
   rafId = requestAnimationFrame(desenharCena);
 }
 
@@ -353,7 +606,7 @@ function atualizarBussola() {
   const larg = 420;
   const pos = Math.max(-1, Math.min(1, dy / (Math.PI / 2)));
   $('bussolaAlvo').style.left = (larg / 2 + pos * (larg / 2 - 10)) + 'px';
-  const metade = FOV_H / 2 + 0.05;
+  const metade = (FOV_BASE / zoom) / 2 + 0.05;
   $('setaEsq').style.display = (dy < -metade) ? 'block' : 'none';
   $('setaDir').style.display = (dy > metade) ? 'block' : 'none';
 }
@@ -366,15 +619,35 @@ function sortearYaw() {
   return graus * Math.PI / 180;
 }
 
+// no modo primeira pessoa o tamanho é angular: o pixel do nível vira um raio em radianos
 function novoAlvoFps() {
-  const n = NIVEIS[nivel];
-  const raio = (n.tam / 2) / foco();
-  alvoFps = { yaw: sortearYaw(), pitch: (Math.random() * 2 - 1) * 20 * Math.PI / 180, raio: raio, nasc: performance.now() };
+  const n = nivelEfetivo(nivel);
+  const focoBase = (canvasCena.width / 2) / Math.tan(FOV_BASE / 2);
+  const raio = (n.tam / 2) / focoBase;
+  const v = velocidadePorNivel(n) / focoBase;      // radianos por segundo
+  const dir = () => (Math.random() < 0.5 ? -1 : 1);
+  alvoFps = {
+    yaw: sortearYaw(), pitch: (Math.random() * 2 - 1) * 20 * Math.PI / 180,
+    raio: raio, nasc: performance.now(),
+    vyaw:   (n.mov === 'horizontal' || n.mov === 'ambos') ? v * dir() * (0.7 + Math.random() * 0.6) : 0,
+    vpitch: (n.mov === 'vertical'   || n.mov === 'ambos') ? v * dir() * (0.7 + Math.random() * 0.6) : 0
+  };
   alvo = alvoFps;
   inicio = performance.now(); tRestante = n.tempo * 1.4;
   tFim = performance.now() + tRestante;
   timer = setTimeout(perder, tRestante);
   atualizarBussola();
+}
+
+function moverAlvoFps(dt) {
+  const a = alvoFps;
+  if (!a || (!a.vyaw && !a.vpitch)) return;
+  a.yaw += a.vyaw * dt; a.pitch += a.vpitch * dt;
+  const limY = LIMITE_YAW * 0.95, limP = 24 * Math.PI / 180;
+  if (a.yaw < -limY) { a.yaw = -limY; a.vyaw = Math.abs(a.vyaw); }
+  if (a.yaw >  limY) { a.yaw =  limY; a.vyaw = -Math.abs(a.vyaw); }
+  if (a.pitch < -limP) { a.pitch = -limP; a.vpitch = Math.abs(a.vpitch); }
+  if (a.pitch >  limP) { a.pitch =  limP; a.vpitch = -Math.abs(a.vpitch); }
 }
 
 function tiroFps() {
@@ -383,7 +656,7 @@ function tiroFps() {
   const cx = canvasCena.width / 2, cy = canvasCena.height / 2;
   let acertou = false;
   if (p) {
-    const raio = Math.max(6, alvoFps.raio * p.escala);
+    const raio = Math.max(5, alvoFps.raio * p.escala);
     acertou = Math.hypot(p.x - cx, p.y - cy) <= raio;
   }
   if (acertou) {
@@ -408,7 +681,8 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('mousemove', e => {
   if (modo === 'fps') {
     if (!rodando || pausado || !mouseTravado) return;
-    const sens = cfg.sens / 5000;
+    // com luneta a sensibilidade cai junto com o zoom, para dar para mirar fino
+    const sens = cfg.sens / 5000 / zoom;
     yaw += e.movementX * sens;
     pitch -= e.movementY * sens;
     yaw = Math.max(-LIMITE_YAW, Math.min(LIMITE_YAW, yaw));
@@ -419,9 +693,13 @@ document.addEventListener('mousemove', e => {
   }
 });
 
-document.addEventListener('mousedown', () => {
+document.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
   if (modo === 'fps' && rodando && !pausado && mouseTravado) tiroFps();
 });
+
+// o clique direito abre e fecha a luneta (o armas.js define o que acontece)
+document.addEventListener('contextmenu', e => { if (rodando) e.preventDefault(); });
 
 /* ---------- Pausa, menu e fim ---------- */
 function pausar() {
@@ -439,14 +717,15 @@ function continuar() {
   pausado = false;
   mostrar(null); ligarCS(true);
   if (modo === 'fps') prenderMouse();
-  if (alvo && alvo.style) alvo.style.visibility = 'visible';
+  if (alvo && alvo.style) { alvo.style.visibility = 'visible'; alvo._ultimo = performance.now(); rafMov = requestAnimationFrame(moverLivre); }
   if (alvo) { tFim = performance.now() + tRestante; timer = setTimeout(perder, tRestante); }
   else { proximo(); }
 }
 
 function sairDaPartida() {
   rodando = false; pausado = false;
-  limparAlvo(); alvoFps = null;
+  limparAlvo(); alvoFps = null; zoom = 1;
+  if (typeof atualizarLuneta === 'function') atualizarLuneta();
   if (document.pointerLockElement) document.exitPointerLock();
   pararCena();
   ligarCS(false);
@@ -456,50 +735,64 @@ function sairDaPartida() {
 function irParaNiveis() { sairDaPartida(); montarNiveis(); mostrar('telaNiveis'); }
 function irParaInicio() { sairDaPartida(); mostrar('telaInicio'); }
 function irParaModo()   { sairDaPartida(); mostrar('telaModo'); }
-
+/* =====================================================
+   FIM DA PARTIDA
+   ===================================================== */
 function terminar() {
-  rodando = false; limparAlvo(); alvoFps = null;
+  rodando = false; limparAlvo(); alvoFps = null; zoom = 1;
+  if (typeof atualizarLuneta === 'function') atualizarLuneta();
   if (document.pointerLockElement) document.exitPointerLock();
   pararCena();
   ligarCS(false);
 
+  const efet = nivelEfetivo(nivel);
+  const pers = !!NIVEIS[nivel].personalizado;
   const precisao = Math.round(acertos / TOTAL * 100);
   const medio = tempos.length ? Math.round(tempos.reduce((a, b) => a + b, 0) / tempos.length) : 0;
 
-  historico.push({ data: Date.now(), modo: modo, nivel: nivel, arma: (typeof armaId !== 'undefined' ? armaId : 'ak'), acertos: acertos, erros: erros, precisao: precisao, medio: medio });
-  if (historico.length > 300) historico = historico.slice(-300);
+  historico.push({
+    data: Date.now(), modo: modo, nivel: nivel, nivelId: NIVEIS[nivel].id,
+    arma: (typeof armaId !== 'undefined' ? armaId : 'ak'),
+    escala: cfg.escala, acertos: acertos, erros: erros, precisao: precisao, medio: medio
+  });
+  if (historico.length > 400) historico = historico.slice(-400);
 
+  // libera o próximo nível pronto (o personalizado não libera nada)
   const passou = precisao >= META;
   let liberouAgora = false;
-  if (passou && nivel < NIVEIS.length - 1 && liberado[modo] < nivel + 1) { liberado[modo] = nivel + 1; liberouAgora = true; }
+  if (!pers && passou && nivel < NIVEIS_PRONTOS - 1 && liberado[modo] < nivel + 1) { liberado[modo] = nivel + 1; liberouAgora = true; }
 
-  $('fimTitulo').textContent = passou ? 'NÍVEL CONCLUÍDO' : 'TENTE DE NOVO';
-  $('fimResumo').innerHTML = NOMES_MODO[modo] + '<br>Acertos: <b>' + acertos + '</b> de ' + TOTAL + ' · Erros: <b>' + erros + '</b><br>Precisão: <b>' + precisao + '%</b> · Reação média: <b>' + medio + ' ms</b>';
+  $('fimTitulo').textContent = pers ? 'PARTIDA PERSONALIZADA' : (passou ? 'NÍVEL CONCLUÍDO' : 'TENTE DE NOVO');
+  $('fimResumo').innerHTML = NOMES_MODO[modo] + ' · ' + efet.nome + '<br>Acertos: <b>' + acertos + '</b> de ' + TOTAL + ' · Erros: <b>' + erros + '</b><br>Precisão: <b>' + precisao + '%</b> · Reação média: <b>' + medio + ' ms</b>';
 
   let dica;
-  if (passou && nivel >= NIVEIS.length - 1) dica = 'Você zerou o nível mais difícil. Agora é melhorar seus números!';
+  if (pers) dica = 'Você fez ' + precisao + '%. Ajuste o nível do seu jeito e jogue de novo.';
+  else if (passou && nivel >= NIVEIS_PRONTOS - 1) dica = 'Você zerou o nível mais difícil. Agora é melhorar seus números!';
   else if (passou && liberouAgora) dica = 'Você fez ' + precisao + '%. Nível ' + NIVEIS[nivel + 1].nome + ' liberado!';
   else if (passou) dica = 'Você fez ' + precisao + '%. Pode avançar para o próximo nível.';
   else dica = 'Você fez ' + precisao + '%. Precisa de ' + META + '% para avançar. Falta pouco, continue!';
   $('fimDica').textContent = dica;
 
-  $('btnProximo').style.display = (passou && nivel < NIVEIS.length - 1) ? 'inline-block' : 'none';
+  $('btnProximo').style.display = (!pers && passou && nivel < NIVEIS_PRONTOS - 1) ? 'inline-block' : 'none';
   mostrar('telaFim');
   desenharPainel();
   abrirPainel();
 
-  // grava na nuvem e atualiza o ranking
-  salvarNaNuvem();
-  setTimeout(carregarRanking, 900);
+  salvarNaNuvem(pers ? null : { modo: modo, nivelId: NIVEIS[nivel].id, precisao: precisao, medio: medio });
+  setTimeout(carregarRanking, 1000);
 }
 
-/* ---------- Painel de evolução ---------- */
+/* =====================================================
+   PAINEL DE EVOLUÇÃO
+   ===================================================== */
 function media(lista, campo) { return lista.length ? lista.reduce((s, h) => s + h[campo], 0) / lista.length : 0; }
 
+// pontuação: mistura precisão e velocidade, com bônus por nível mais difícil
 function pontuacao(h) {
   const vel = Math.max(0, Math.min(100, 100 - (h.medio - 250) / 12));
   const base = h.precisao * 0.7 + vel * 0.3;
-  return Math.round(base * (1 + h.nivel * 0.12));
+  const idx = Math.min(h.nivel || 0, NIVEIS_PRONTOS - 1);
+  return Math.round(base * (1 + idx * 0.1));
 }
 
 function rankDe(p) {
@@ -527,21 +820,11 @@ function desenharGrafico(valores) {
 
 function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-let rankingCache = [];
-
-function htmlRanking(limite) {
-  if (!window.Nuvem || !Nuvem.usuario) return '';
-  const meu = Nuvem.usuario.uid;
-  const linhas = rankingCache.filter(r => r.partidas > 0).slice(0, limite).map((r, i) =>
-    '<tr class="' + (r.uid === meu ? 'eu ' : '') + (i < 3 ? 'top' + (i + 1) : '') + '"><td class="pos">' + (i + 1) + '</td><td>' + esc(r.nome) + '</td><td class="pts">' + r.pontos + '</td></tr>'
-  ).join('');
-  if (!linhas) return '<div class="vazio">Ninguém jogou ainda. Seja o primeiro!</div>';
-  return '<table class="rk">' + linhas + '</table>';
-}
-
 function desenharPainel() {
   const corpo = $('painelCorpo');
-  const rankHtml = (window.Nuvem && Nuvem.usuario) ? '<div class="sec-titulo">RANKING DOS JOGADORES</div>' + htmlRanking(5) : '';
+  const rankHtml = (window.Nuvem && Nuvem.usuario)
+    ? '<div class="sec-titulo">RANKING: ' + NOMES_MODO[modo].toUpperCase() + ' · ' + esc(NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].nome).toUpperCase() + '</div>' + htmlRanking(5, modo, NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].id)
+    : '';
   if (!historico.length) {
     corpo.innerHTML = '<div class="vazio">Nenhuma partida ainda.<br>Jogue uma para ver sua evolução aqui.</div>' + rankHtml;
     return;
@@ -549,8 +832,7 @@ function desenharPainel() {
   const pontos = historico.map(pontuacao);
   const recentes = historico.slice(-5);
   const anteriores = historico.slice(-10, -5);
-  const pRec = recentes.map(pontuacao);
-  const mediaRec = pRec.reduce((a, b) => a + b, 0) / pRec.length;
+  const mediaRec = recentes.map(pontuacao).reduce((a, b) => a + b, 0) / recentes.length;
   const rank = rankDe(mediaRec);
 
   let tend, classe;
@@ -576,7 +858,8 @@ function desenharPainel() {
     const d = new Date(h.data);
     const hora = d.toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
     const m = (h.modo || 'livre') === 'fps' ? '1ª' : 'Livre';
-    return '<tr><td>' + hora + '</td><td>' + m + ' · ' + NIVEIS[h.nivel].nome + '</td><td>' + h.precisao + '%</td><td>' + h.medio + ' ms</td><td class="p">' + pontuacao(h) + '</td></tr>';
+    const nome = (NIVEIS[h.nivel] || NIVEIS[0]).nome;
+    return '<tr><td>' + hora + '</td><td>' + m + ' · ' + esc(nome) + '</td><td>' + h.precisao + '%</td><td>' + h.medio + ' ms</td><td class="p">' + pontuacao(h) + '</td></tr>';
   }).join('');
 
   corpo.innerHTML =
@@ -589,7 +872,76 @@ function desenharPainel() {
     '<div class="sec-titulo">TOTAL</div><div style="color:#8b98a8;font-size:13px">' + historico.length + ' partidas jogadas</div>' + rankHtml;
 }
 
-/* ---------- Configurações ---------- */
+/* =====================================================
+   RANKING POR MODO E POR NÍVEL
+   Cada jogador tem um melhor resultado em cada categoria
+   (por exemplo: Mira Livre + Difícil). O ranking de cada
+   categoria ordena pela pontuação desse melhor resultado.
+   ===================================================== */
+let rankingCats = {};               // categoria -> lista de jogadores
+let filtroModo = 'livre';
+let filtroNivelId = 'n1';
+
+function htmlRanking(limite, m, nId) {
+  if (!window.Nuvem || !Nuvem.usuario) return '';
+  const meu = Nuvem.usuario.uid;
+  const lista = (rankingCats[m + '_' + nId] || []).slice(0, limite);
+  if (!lista.length) return '<div class="vazio">Ninguém jogou esta categoria ainda. Seja o primeiro!</div>';
+  return '<table class="rk">' + lista.map((r, i) =>
+    '<tr class="' + (r.uid === meu ? 'eu ' : '') + (i < 3 ? 'top' + (i + 1) : '') + '"><td class="pos">' + (i + 1) + '</td><td>' + esc(r.nome) + '<small>' + r.precisao + '% · ' + r.medio + ' ms</small></td><td class="pts">' + r.pontos + '</td></tr>'
+  ).join('') + '</table>';
+}
+
+function montarFiltrosRanking() {
+  const g = $('filtroModo'); g.innerHTML = '';
+  [['livre', 'Mira Livre'], ['fps', 'Primeira Pessoa']].forEach(function (m) {
+    const b = document.createElement('button');
+    b.className = 'filtro-btn' + (filtroModo === m[0] ? ' sel' : '');
+    b.textContent = m[1];
+    b.onclick = function () { filtroModo = m[0]; montarFiltrosRanking(); desenharRankingEsq(); };
+    g.appendChild(b);
+  });
+  const s = $('filtroNivel'); s.innerHTML = '';
+  NIVEIS.slice(0, NIVEIS_PRONTOS).forEach(function (n) {
+    const o = document.createElement('option');
+    o.value = n.id; o.textContent = n.nome;
+    if (n.id === filtroNivelId) o.selected = true;
+    s.appendChild(o);
+  });
+  s.onchange = function () { filtroNivelId = s.value; desenharRankingEsq(); };
+}
+
+function desenharRankingEsq() {
+  const nomeNivel = (NIVEIS.find(n => n.id === filtroNivelId) || NIVEIS[0]).nome;
+  $('rankEsqCorpo').innerHTML =
+    '<div style="color:#8b98a8;font-size:12px;margin-bottom:10px">' + NOMES_MODO[filtroModo] + ' · ' + esc(nomeNivel) + '. Vale o melhor resultado de cada jogador neste nível.</div>' + htmlRanking(50, filtroModo, filtroNivelId);
+}
+
+async function carregarRanking() {
+  if (!window.Nuvem || !Nuvem.usuario) return;
+  try {
+    const todos = await Nuvem.rankingPorNivel();
+    rankingCats = {};
+    todos.forEach(function (r) {
+      (rankingCats[r.categoria] = rankingCats[r.categoria] || []).push(r);
+    });
+    Object.keys(rankingCats).forEach(function (k) { rankingCats[k].sort(function (a, b) { return b.pontos - a.pontos; }); });
+  } catch (e) { rankingCats = {}; }
+  montarFiltrosRanking(); desenharRankingEsq(); desenharPainel();
+}
+
+$('btnRankEsq').onclick = function () {
+  // abre já no modo e nível em que a pessoa está jogando
+  filtroModo = modo;
+  filtroNivelId = NIVEIS[Math.min(nivel, NIVEIS_PRONTOS - 1)].id;
+  $('rankEsq').classList.toggle('aberto');
+  carregarRanking();
+};
+$('fecharRankEsq').onclick = function () { $('rankEsq').classList.remove('aberto'); };
+
+/* =====================================================
+   CONFIGURAÇÕES
+   ===================================================== */
 function montarModelos() {
   const c = $('modelos'); c.innerHTML = '';
   MODELOS.forEach(m => {
@@ -599,7 +951,51 @@ function montarModelos() {
     desenharMira(cv, Object.assign({}, cfg, { modelo: m.id }), 60);
     d.appendChild(cv);
     d.appendChild(document.createTextNode(m.nome));
-    d.onclick = () => { cfg.modelo = m.id; salvarCfg(); refletirCfg(); };
+    d.onclick = () => { cfg.modelo = m.id; salvarCfg(); refletirCfg(); agendarNuvem(); };
+    c.appendChild(d);
+  });
+}
+
+// miniaturas dos cenários: pequenos desenhos feitos na hora
+function miniaturaCenario(canvas, tipo) {
+  canvas.width = 160; canvas.height = 90;
+  const g = canvas.getContext('2d');
+  function faixa(y0, y1, c0, c1) { const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, y0, 160, y1 - y0); }
+  if (tipo === 'espaco') {
+    faixa(0, 90, '#04060d', '#0c1020');
+    for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.4 + pseudo(i) * 0.6) + ')'; g.fillRect(pseudo(i) * 160, pseudo(i + 50) * 60, 1.5, 1.5); }
+    const gp = g.createRadialGradient(110, 28, 4, 110, 28, 20); gp.addColorStop(0, '#e8a96b'); gp.addColorStop(1, '#4a2a18');
+    g.fillStyle = gp; g.beginPath(); g.arc(110, 28, 20, 0, 7); g.fill();
+    faixa(60, 90, '#1a1f2b', '#090b11');
+  } else if (tipo === 'estadio') {
+    faixa(0, 60, '#05070d', '#1a2438');
+    g.fillStyle = '#252b38'; g.fillRect(0, 18, 160, 42);
+    for (let i = 0; i < 90; i++) { g.fillStyle = 'hsl(' + Math.floor(pseudo(i) * 360) + ',55%,45%)'; g.fillRect(pseudo(i + 1) * 160, 22 + pseudo(i + 2) * 34, 2, 2); }
+    faixa(60, 90, '#2d6a35', '#16381c');
+  } else if (tipo === 'deserto') {
+    faixa(0, 55, '#2a7bc4', '#f3c58a');
+    g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(120, 22, 11, 0, 7); g.fill();
+    g.fillStyle = '#c98d4e'; g.beginPath(); g.moveTo(0, 55); g.quadraticCurveTo(50, 30, 100, 55); g.fill();
+    g.fillStyle = '#a9703a'; g.beginPath(); g.moveTo(60, 55); g.quadraticCurveTo(120, 36, 160, 55); g.fill();
+    faixa(55, 90, '#d9a45f', '#8c5d2c');
+  } else {
+    faixa(0, 55, '#3f8fd8', '#bfe3f7');
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(40, 18, 9, 0, 7); g.arc(52, 20, 7, 0, 7); g.fill();
+    g.fillStyle = '#5a9a4a'; g.beginPath(); g.moveTo(0, 55); g.quadraticCurveTo(60, 28, 120, 55); g.fill();
+    faixa(55, 90, '#4f9a3c', '#245c1f');
+  }
+}
+
+function montarCenarios() {
+  const c = $('cenarios'); c.innerHTML = '';
+  CENARIOS.forEach(function (ce) {
+    const d = document.createElement('div');
+    d.className = 'cenario-card' + (ce.id === cfg.cenario ? ' sel' : '');
+    const cv = document.createElement('canvas');
+    miniaturaCenario(cv, ce.id);
+    d.appendChild(cv);
+    d.appendChild(document.createTextNode(ce.nome));
+    d.onclick = function () { cfg.cenario = ce.id; salvarCfg(); montarCenarios(); agendarNuvem(); };
     c.appendChild(d);
   });
 }
@@ -615,22 +1011,43 @@ function refletirCfg() {
   $('cVol').value = cfg.vol;  $('vVol').textContent = cfg.vol + '%';
   $('cArma').checked = cfg.arma;
   $('cSens').value = cfg.sens; $('vSens').textContent = cfg.sens;
-  montarModelos(); atualizarPrevia(); atualizarMira();
+  montarModelos(); montarCenarios(); atualizarPrevia(); atualizarMira();
 }
+
+let timerCfg = null;
+function agendarNuvem() { clearTimeout(timerCfg); timerCfg = setTimeout(function () { salvarNaNuvem(null); }, 1500); }
 
 function ligar(id, chave, tipo) {
   $(id).oninput = () => {
     const el = $(id);
     cfg[chave] = tipo === 'bool' ? el.checked : tipo === 'num' ? Number(el.value) : el.value;
-    salvarCfg(); refletirCfg();
-    clearTimeout(timerCfg); timerCfg = setTimeout(salvarNaNuvem, 1500);
+    salvarCfg(); refletirCfg(); agendarNuvem();
   };
 }
-let timerCfg = null;
 ligar('cCor', 'cor'); ligar('cTam', 'tam', 'num'); ligar('cEsp', 'esp', 'num');
 ligar('cGap', 'gap', 'num'); ligar('cOpa', 'opa', 'num'); ligar('cContorno', 'contorno', 'bool');
 ligar('cSom', 'som', 'bool'); ligar('cVol', 'vol', 'num'); ligar('cArma', 'arma', 'bool');
 ligar('cSens', 'sens', 'num');
+
+// ajustes de alvo na tela de níveis
+$('aEscala').oninput = function () { cfg.escala = Number($('aEscala').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
+$('pTempo').oninput  = function () { cfg.pers.tempo = Number($('pTempo').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
+$('pMov').onchange   = function () { cfg.pers.mov = $('pMov').value; salvarCfg(); montarNiveis(); agendarNuvem(); };
+$('pVel').oninput    = function () { cfg.pers.vel = Number($('pVel').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
+
+// o tamanho do alvo personalizado fica logo abaixo, na mesma tela
+(function acrescentarTamanhoPers() {
+  const linha = document.createElement('div');
+  linha.className = 'linha';
+  linha.innerHTML = '<label>Tamanho do alvo</label><input type="range" id="pTam" min="20" max="160" step="2"><span class="val" id="vPTam"></span>';
+  $('ajustesPers').insertBefore(linha, $('ajustesPers').firstChild);
+  $('pTam').oninput = function () { cfg.pers.tam = Number($('pTam').value); salvarCfg(); montarNiveis(); agendarNuvem(); };
+})();
+const montarNiveisBase = montarNiveis;
+montarNiveis = function () {
+  montarNiveisBase();
+  $('pTam').value = cfg.pers.tam; $('vPTam').textContent = cfg.pers.tam + ' px';
+};
 
 document.querySelectorAll('.aba').forEach(a => {
   a.onclick = () => {
@@ -657,12 +1074,12 @@ $('telaPronto').onclick = e => { if (e.target.id === 'telaPronto') comecarFps();
 $('btnConfigMenu').onclick = () => abrirConfig('telaNiveis');
 $('btnConfigPausa').onclick = () => abrirConfig('telaPausa');
 $('btnVoltarConfig').onclick = () => mostrar(veioDe);
-$('btnPadrao').onclick = () => { cfg = Object.assign({}, PADRAO); salvarCfg(); refletirCfg(); salvarNaNuvem(); };
+$('btnPadrao').onclick = () => { cfg = Object.assign({}, PADRAO); cfg.pers = Object.assign({}, PADRAO.pers); salvarCfg(); refletirCfg(); montarNiveis(); agendarNuvem(); };
 $('btnTestar').onclick = () => tocarTiro(true);
 $('btnLimpar').onclick = () => {
   historico = []; liberado = { livre:0, fps:0 }; nivel = 0;
   $('msgLimpar').textContent = 'Histórico e recordes apagados.';
-  desenharPainel(); montarNiveis(); salvarNaNuvem();
+  desenharPainel(); montarNiveis(); salvarNaNuvem(null);
 };
 
 $('btnContinuar').onclick = continuar;
@@ -672,7 +1089,7 @@ $('btnPausa').onclick = pausar;
 
 $('btnDenovo').onclick = iniciar;
 $('btnMenu2').onclick = irParaNiveis;
-$('btnProximo').onclick = () => { nivel = Math.min(nivel + 1, liberado[modo]); iniciar(); };
+$('btnProximo').onclick = () => { nivel = Math.min(nivel + 1, liberado[modo], NIVEIS_PRONTOS - 1); iniciar(); };
 
 $('btnPainel').onclick = () => { desenharPainel(); $('painel').classList.contains('aberto') ? fecharPainel() : abrirPainel(); };
 $('fecharPainel').onclick = fecharPainel;
@@ -686,7 +1103,7 @@ addEventListener('keydown', e => {
 });
 
 /* =====================================================
-   CONTA, NUVEM E RANKING
+   CONTA E NUVEM
    ===================================================== */
 let modoCadastro = false;
 
@@ -733,7 +1150,7 @@ $('lEsqueci').onclick = async e => {
 $('btnSair').onclick = async () => { sairDaPartida(); await Nuvem.sair(); };
 
 function empacotarProgresso() {
-  return { historico: historico.slice(-300), liberado: liberado, config: cfg, arma: (typeof armaId !== 'undefined' ? armaId : 'ak') };
+  return { historico: historico.slice(-400), liberado: liberado, config: cfg, arma: (typeof armaId !== 'undefined' ? armaId : 'ak') };
 }
 
 function resumoParaRanking() {
@@ -743,24 +1160,19 @@ function resumoParaRanking() {
   return { pontos: pontos, partidas: historico.length, melhor: melhor };
 }
 
-function salvarNaNuvem() {
-  if (window.Nuvem && Nuvem.usuario) Nuvem.salvarProgresso(empacotarProgresso(), resumoParaRanking());
-}
-
-async function carregarRanking() {
+// resultado: { modo, nivelId, precisao, medio } quando acabou de terminar uma partida de nível pronto
+function salvarNaNuvem(resultado) {
   if (!window.Nuvem || !Nuvem.usuario) return;
-  try { rankingCache = await Nuvem.ranking(); } catch (e) { rankingCache = []; }
-  $('rankEsqCorpo').innerHTML =
-    '<div style="color:#8b98a8;font-size:12px;margin-bottom:10px">Média de pontos das últimas 10 partidas de cada jogador.</div>' + htmlRanking(50);
-  desenharPainel();
+  Nuvem.salvarProgresso(empacotarProgresso(), resumoParaRanking());
+  if (resultado) {
+    const h = { nivel: NIVEIS.findIndex(n => n.id === resultado.nivelId), precisao: resultado.precisao, medio: resultado.medio };
+    Nuvem.salvarMelhorNivel(resultado.modo, resultado.nivelId, { precisao: resultado.precisao, medio: resultado.medio, pontos: pontuacao(h) });
+  }
 }
-
-$('btnRankEsq').onclick = () => { $('rankEsq').classList.toggle('aberto'); carregarRanking(); };
-$('fecharRankEsq').onclick = () => $('rankEsq').classList.remove('aberto');
 
 async function aoMudarLogin(user) {
   if (!user) {
-    historico = []; liberado = { livre:0, fps:0 }; rankingCache = [];
+    historico = []; liberado = { livre:0, fps:0 }; rankingCats = {};
     mostrarLogin(); ajustarFormLogin();
     return;
   }
@@ -774,7 +1186,7 @@ async function aoMudarLogin(user) {
     if (p) {
       historico = Array.isArray(p.historico) ? p.historico : [];
       liberado = Object.assign({ livre:0, fps:0 }, p.liberado || {});
-      if (p.config) { cfg = Object.assign({}, PADRAO, p.config); salvarCfg(); }
+      if (p.config) { cfg = Object.assign({}, PADRAO, p.config); cfg.pers = Object.assign({}, PADRAO.pers, p.config.pers || {}); salvarCfg(); }
       if (p.arma && typeof trocarArmaPorId === 'function') trocarArmaPorId(p.arma);
     } else { historico = []; liberado = { livre:0, fps:0 }; }
   } catch (e) { console.warn('Não consegui carregar o progresso', e); }

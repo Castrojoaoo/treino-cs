@@ -36,12 +36,19 @@
 
 <!-- Bússola da primeira pessoa -->
 <div id="bussola">
-  <div id="bussolaFaixa"></div>
   <div id="bussolaCentro"></div>
   <div id="bussolaAlvo"></div>
 </div>
 <div id="setaEsq" class="seta">◀</div>
 <div id="setaDir" class="seta">▶</div>
+
+<!-- Luneta da AWP -->
+<div id="luneta">
+  <div id="lunetaAro"></div>
+  <div id="lunetaH"></div>
+  <div id="lunetaV"></div>
+  <div id="lunetaZoom">2x</div>
+</div>
 
 <!-- A arma é desenhada pelo armas.js dentro desta caixa -->
 <div id="arma"></div>
@@ -55,12 +62,16 @@
   <button id="btnSair">Sair</button>
 </div>
 
-<!-- Ranking fixo na esquerda -->
+<!-- Ranking fixo na esquerda, com filtros por modo e nível -->
 <button id="btnRankEsq" title="Ranking">🏆</button>
 <aside id="rankEsq">
   <div class="painel-topo">
     <h2>Ranking</h2>
     <button id="fecharRankEsq">✕</button>
+  </div>
+  <div class="filtros">
+    <div class="filtro-grupo" id="filtroModo"></div>
+    <select id="filtroNivel" class="campo-sel"></select>
   </div>
   <div id="rankEsqCorpo"></div>
 </aside>
@@ -78,7 +89,7 @@
 <!-- Música do lobby -->
 <button id="btnMusica" title="Música">🎵</button>
 
-<!-- Tela inicial: só o botão Jogar -->
+<!-- Tela inicial -->
 <div class="tela" id="telaInicio">
   <h1 class="titulo">TREINO DE <span>MIRA</span></h1>
   <p class="sub">Counter-Strike · reflexo e precisão</p>
@@ -113,6 +124,26 @@
   <p class="sub" id="subNiveis">Acerte 70% ou mais para liberar o próximo</p>
   <div class="niveis" id="niveis"></div>
   <div class="desc" id="desc"></div>
+
+  <!-- Ajustes de alvo: valem para o nível escolhido -->
+  <div class="ajustes" id="ajustes">
+    <div class="linha"><label>Tamanho do alvo</label><input type="range" id="aEscala" min="60" max="160" step="5"><span class="val" id="vEscala"></span></div>
+  </div>
+
+  <!-- Nível personalizado: aparece só quando ele está escolhido -->
+  <div class="ajustes" id="ajustesPers" style="display:none">
+    <div class="linha"><label>Tempo na tela</label><input type="range" id="pTempo" min="4" max="40" step="1"><span class="val" id="vPTempo"></span></div>
+    <div class="linha"><label>Movimento</label>
+      <select id="pMov" class="campo-sel">
+        <option value="parado">Parado</option>
+        <option value="horizontal">Horizontal</option>
+        <option value="vertical">Vertical</option>
+        <option value="ambos">Horizontal e vertical</option>
+      </select>
+    </div>
+    <div class="linha"><label>Velocidade</label><input type="range" id="pVel" min="1" max="10" step="1"><span class="val" id="vPVel"></span></div>
+  </div>
+
   <div>
     <button class="btn" id="btnComecar">COMEÇAR</button>
     <button class="btn sec" id="btnConfigMenu">⚙ CONFIGURAÇÕES</button>
@@ -177,8 +208,10 @@
     </div>
 
     <div class="conteudo" id="abaJogo">
+      <div style="font-weight:600;margin-bottom:8px">Cenário de fundo</div>
+      <div class="cenarios" id="cenarios"></div>
       <label class="chk"><input type="checkbox" id="cArma"> Mostrar a arma na tela</label>
-      <div class="linha"><label>Sensibilidade (Primeira Pessoa)</label><input type="range" id="cSens" min="1" max="20"><span class="val" id="vSens"></span></div>
+      <div class="linha"><label>Sensibilidade</label><input type="range" id="cSens" min="1" max="20"><span class="val" id="vSens"></span></div>
       <div style="text-align:center;margin-top:20px">
         <button class="btn sec peq" id="btnLimpar">Apagar histórico e recordes</button>
       </div>

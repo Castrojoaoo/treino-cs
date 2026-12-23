@@ -4,7 +4,7 @@ import {
   signOut, onAuthStateChanged, sendPasswordResetEmail, updateProfile
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import {
-  getFirestore, doc, getDoc, setDoc, collection, getDocs, query, orderBy, limit, deleteDoc
+  getFirestore, doc, getDoc, setDoc, collection, getDocs, query, orderBy, limit, deleteDoc, where
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { firebaseConfig, ADMIN_EMAIL, CODIGO_CONVITE } from './firebase-config.js';
 
@@ -77,6 +77,29 @@ const Nuvem = {
     } catch (e) { console.warn('Falha ao salvar na nuvem', e); }
   },
 
+  // Guarda o MELHOR resultado do jogador em uma categoria (modo + nível).
+  // Só grava se for melhor do que o que já existe.
+  async salvarMelhorNivel(modo, nivelId, resultado) {
+    if (!this.usuario) return;
+    const uid = this.usuario.uid;
+    const categoria = modo + '_' + nivelId;
+    const ref = doc(db, 'rankingNivel', categoria + '__' + uid);
+    try {
+      const atual = await getDoc(ref);
+      if (atual.exists() && atual.data().pontos >= resultado.pontos) return;
+      await setDoc(ref, {
+        categoria: categoria, uid: uid, nome: this.usuario.displayName || 'Jogador',
+        pontos: resultado.pontos, precisao: resultado.precisao, medio: resultado.medio, quando: Date.now()
+      });
+    } catch (e) { console.warn('Falha ao salvar o ranking do nível', e); }
+  },
+
+  // Todos os melhores resultados de todas as categorias
+  async rankingPorNivel() {
+    const snap = await getDocs(collection(db, 'rankingNivel'));
+    return snap.docs.map(d => d.data());
+  },
+
   async ranking() {
     const q = query(collection(db, 'ranking'), orderBy('pontos', 'desc'), limit(50));
     const snap = await getDocs(q);
@@ -91,6 +114,11 @@ const Nuvem = {
   async removerJogador(uid) {
     await deleteDoc(doc(db, 'jogadores', uid));
     await deleteDoc(doc(db, 'ranking', uid));
+    // apaga também os melhores resultados dele em cada categoria
+    try {
+      const snap = await getDocs(query(collection(db, 'rankingNivel'), where('uid', '==', uid)));
+      for (const d of snap.docs) await deleteDoc(d.ref);
+    } catch (e) { console.warn('Não consegui apagar o ranking por nível', e); }
   }
 };
 

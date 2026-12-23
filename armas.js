@@ -1,16 +1,16 @@
 /* =====================================================
-   ARMAS, SOM E MÚSICA
+   ARMAS, LUNETA, SOM E MÚSICA (versão 8)
    Vem DEPOIS do script.js. Usa as variáveis dele.
    ===================================================== */
 
-// cadência em tiros por minuto (valores do CS2)
+// cadência em tiros por minuto (valores do CS2). A AWP foi acelerada para ficar jogável.
 const ARMAS = [
   { id:'glock',  nome:'Glock-18',     tipo:'Pistola', rpm:400, auto:false, som:'pistola' },
   { id:'usp',    nome:'USP-S',        tipo:'Pistola', rpm:353, auto:false, som:'silenciada' },
   { id:'deagle', nome:'Desert Eagle', tipo:'Pistola', rpm:267, auto:false, som:'pesada' },
   { id:'ak',     nome:'AK-47',        tipo:'Rifle',   rpm:600, auto:true,  som:'rifle' },
   { id:'m4',     nome:'M4A4',         tipo:'Rifle',   rpm:667, auto:true,  som:'rifle2' },
-  { id:'awp',    nome:'AWP',          tipo:'Sniper',  rpm:41,  auto:false, som:'sniper' }
+  { id:'awp',    nome:'AWP',          tipo:'Sniper',  rpm:120, auto:false, som:'sniper', luneta:true }
 ];
 const RPM_MAX = 667;
 
@@ -22,105 +22,149 @@ function trocarArmaPorId(id) {
   armaId = id;
   try { localStorage.setItem('cs-arma', armaId); } catch (e) {}
   redesenharArmaNaTela();
+  zoom = 1; atualizarLuneta();
 }
 
-/* ---------- Desenho das armas (vista lateral, estilo CS) ---------- */
+/* =====================================================
+   DESENHO DAS ARMAS EM PRIMEIRA PESSOA
+   A arma fica na vertical: o cano aponta para o alto da tela
+   (para dentro do jogo) e a coronha fica embaixo, perto de você.
+   Cada peça é uma caixa com topo e lados sombreados, para
+   dar a ideia de volume em 3D.
+   ===================================================== */
+const PERSP = 0.0;   // reservado para ajustes de perspectiva
+
 function desenharArma(canvas, id) {
-  const W = 560, H = 260;
+  const W = 340, H = 520;
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, W, H);
   g.lineJoin = 'round'; g.lineCap = 'round';
+  const cx = W / 2;
 
-  function metal(x, y, w, h, r, c1, c2) {
-    const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, c1 || '#4a4f57'); gr.addColorStop(1, c2 || '#16191d');
-    g.fillStyle = gr; g.strokeStyle = '#0a0c0f'; g.lineWidth = 2;
-    g.beginPath(); g.roundRect(x, y, w, h, r || 3); g.fill(); g.stroke();
-  }
-  function madeira(x, y, w, h, r) {
-    const gr = g.createLinearGradient(0, y, 0, y + h);
-    gr.addColorStop(0, '#b0702f'); gr.addColorStop(1, '#5b3416');
-    g.fillStyle = gr; g.strokeStyle = '#2a170a'; g.lineWidth = 2;
-    g.beginPath(); g.roundRect(x, y, w, h, r || 4); g.fill(); g.stroke();
-  }
-  function poli(pts, c1, c2) {
-    const ys = pts.map(p => p[1]);
-    const gr = g.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys));
-    gr.addColorStop(0, c1 || '#4a4f57'); gr.addColorStop(1, c2 || '#16191d');
-    g.fillStyle = gr; g.strokeStyle = '#0a0c0f'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+  // peça com perspectiva: afunila para o topo (longe) e alarga embaixo (perto)
+  // yTopo e yBase são as alturas na tela; wTopo e wBase as larguras nessas alturas
+  function peca(yTopo, yBase, wTopo, wBase, cor, opts) {
+    opts = opts || {};
+    const dx = opts.dx || 0;                       // deslocamento horizontal
+    const claro = opts.claro || '#6b717b', meio = cor || '#454a52', escuro = opts.escuro || '#17191d';
+    const xT = cx + dx;
+    // face da frente
+    const gr = g.createLinearGradient(xT - wBase / 2, 0, xT + wBase / 2, 0);
+    gr.addColorStop(0, claro); gr.addColorStop(0.45, meio); gr.addColorStop(1, escuro);
+    g.fillStyle = gr; g.strokeStyle = '#07080a'; g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(xT - wTopo / 2, yTopo); g.lineTo(xT + wTopo / 2, yTopo);
+    g.lineTo(xT + wBase / 2, yBase); g.lineTo(xT - wBase / 2, yBase);
     g.closePath(); g.fill(); g.stroke();
-  }
-  function mao(x, y) {
-    const gr = g.createLinearGradient(x, y, x + 120, y + 100);
-    gr.addColorStop(0, '#c99872'); gr.addColorStop(1, '#8e6444');
-    g.fillStyle = gr; g.strokeStyle = '#3d2614'; g.lineWidth = 2;
-    g.beginPath(); g.roundRect(x, y, 120, 70, 28); g.fill(); g.stroke();
-    g.fillStyle = '#2a323d'; g.beginPath(); g.roundRect(x + 70, y + 40, 200, 70, 12); g.fill();
+    // realce no topo da peça (face de cima, vista de leve)
+    if (!opts.semTopo) {
+      g.fillStyle = 'rgba(255,255,255,.16)';
+      g.beginPath();
+      g.moveTo(xT - wTopo / 2, yTopo); g.lineTo(xT + wTopo / 2, yTopo);
+      g.lineTo(xT + wTopo / 2 - 2, yTopo + 5); g.lineTo(xT - wTopo / 2 + 2, yTopo + 5);
+      g.closePath(); g.fill();
+    }
+    // brilho vertical, dá a sensação de cilindro/metal
+    if (opts.brilho) {
+      g.fillStyle = 'rgba(255,255,255,.12)';
+      g.beginPath();
+      g.moveTo(xT - wTopo * 0.28, yTopo); g.lineTo(xT - wTopo * 0.08, yTopo);
+      g.lineTo(xT - wBase * 0.08, yBase); g.lineTo(xT - wBase * 0.28, yBase);
+      g.closePath(); g.fill();
+    }
   }
 
-  // todas as armas apontam para a esquerda: cano à esquerda, coronha à direita
+  function mira(yTopo, wBase) {
+    // massa de mira e alça: pontinhos que ajudam a mirar
+    g.fillStyle = '#111'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
+    g.beginPath(); g.roundRect(cx - 3, yTopo, 6, 16, 2); g.fill(); g.stroke();
+    g.fillStyle = '#e8b04a'; g.fillRect(cx - 1, yTopo + 2, 2, 5);
+  }
+
+  function mao(yTopo, esquerda) {
+    // mão segurando a empunhadura, vista de trás
+    const x = cx + (esquerda ? -64 : 64);
+    const gr = g.createLinearGradient(x - 40, 0, x + 40, 0);
+    gr.addColorStop(0, '#d2a47c'); gr.addColorStop(0.6, '#b0805a'); gr.addColorStop(1, '#6e4a30');
+    g.fillStyle = gr; g.strokeStyle = '#3d2614'; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(x - 44, yTopo, 88, 120, 30); g.fill(); g.stroke();
+    // dedos
+    g.strokeStyle = 'rgba(60,35,18,.55)'; g.lineWidth = 2;
+    for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(x - 38, yTopo + 14 + i * 22); g.lineTo(x + 38, yTopo + 14 + i * 22); g.stroke(); }
+  }
+
+  function manga(esquerda) {
+    // manga da roupa subindo da parte de baixo da tela
+    const x = cx + (esquerda ? -88 : 88);
+    const gr = g.createLinearGradient(x - 60, 0, x + 60, 0);
+    gr.addColorStop(0, '#3a4a32'); gr.addColorStop(1, '#1b2418');
+    g.fillStyle = gr; g.strokeStyle = '#0b100a'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x - 50, 380); g.lineTo(x + 50, 380); g.lineTo(x + 76, H + 4); g.lineTo(x - 76, H + 4); g.closePath(); g.fill(); g.stroke();
+  }
+
   if (id === 'ak') {
-    madeira(360, 108, 170, 48, 10);
-    poli([[330,98],[372,98],[372,150],[330,160]], '#3b3f46', '#14171b');
-    metal(150, 96, 190, 40, 4, '#555a62', '#1b1e23');
-    metal(40, 104, 130, 14, 3, '#4a4f57', '#181b1f');
-    metal(22, 100, 26, 22, 3, '#3a3e45', '#121417');
-    madeira(150, 82, 118, 20, 6);
-    madeira(152, 134, 112, 26, 8);
-    poli([[212,134],[262,134],[300,236],[258,244]], '#8a5426', '#4a2b12');
-    metal(296, 138, 22, 30, 6, '#3b3f46', '#14171b');
-    poli([[340,132],[372,132],[388,206],[352,210]], '#a8662b', '#5a3416');
-    metal(60, 90, 8, 14, 2, '#2c2f35', '#121417');
-    mao(150, 150);
+    manga(true); manga(false);
+    peca(18, 150, 16, 22, '#4a4f57', { brilho:true });              // cano
+    peca(6, 24, 22, 26, '#3a3e45');                                  // quebra-chama
+    mira(0, 22);
+    peca(150, 232, 46, 62, '#9a5f2a', { claro:'#c78945', escuro:'#4a2b12' }); // guarda-mão de madeira
+    peca(232, 330, 62, 74, '#3f444c', { brilho:true });              // caixa da culatra
+    peca(300, 420, 36, 40, '#8a5426', { dx:34, claro:'#b97a3a', escuro:'#3f2410' }); // carregador curvo
+    peca(330, 420, 54, 64, '#a8662b', { claro:'#cf9050', escuro:'#4a2b12' }); // empunhadura
+    peca(400, 520, 76, 120, '#8a5426', { claro:'#bb803f', escuro:'#3f2410', semTopo:true }); // coronha
+    mao(344, false);
   } else if (id === 'm4') {
-    poli([[352,100],[520,112],[520,152],[352,146]], '#33373d', '#14171b');
-    metal(150, 90, 210, 46, 6, '#565b63', '#1b1e23');
-    metal(36, 102, 130, 14, 3, '#4a4f57', '#181b1f');
-    metal(20, 98, 32, 22, 3, '#3a3e45', '#121417');
-    metal(150, 130, 150, 28, 5, '#3f434a', '#16191d');
-    metal(70, 84, 120, 10, 2, '#2c2f35', '#121417');
-    metal(78, 96, 90, 30, 8, '#3a3e45', '#14171b');
-    poli([[236,148],[272,148],[282,224],[246,226]], '#2f333a', '#121417');
-    metal(296, 140, 20, 26, 6, '#3b3f46', '#14171b');
-    poli([[330,136],[360,136],[374,204],[342,208]], '#2f333a', '#121417');
-    metal(268, 74, 28, 14, 2, '#2c2f35', '#121417');
-    mao(150, 150);
+    manga(true); manga(false);
+    peca(14, 160, 15, 20, '#4a4f57', { brilho:true });              // cano
+    peca(2, 22, 24, 28, '#33373d');                                  // supressor
+    mira(-2, 20);
+    peca(160, 240, 48, 62, '#3a3e45', { brilho:true });              // guarda-mão
+    peca(240, 332, 60, 72, '#4f545c', { brilho:true });              // caixa
+    peca(300, 420, 34, 38, '#2f333a', { dx:32 });                    // carregador reto
+    peca(332, 420, 48, 58, '#2f333a');                               // empunhadura
+    peca(404, 520, 70, 108, '#30343b', { claro:'#505660', semTopo:true }); // coronha
+    mao(346, false);
   } else if (id === 'awp') {
-    poli([[380,96],[528,108],[528,168],[392,160]], '#3c4a36', '#1c2419');
-    metal(220, 92, 170, 44, 6, '#4b5a44', '#1e261b');
-    metal(10, 104, 230, 16, 3, '#3a3e45', '#121417');
-    metal(6, 100, 30, 24, 3, '#2c2f35', '#101214');
-    metal(240, 58, 120, 28, 10, '#2c2f35', '#0f1113');
-    metal(232, 84, 16, 14, 2, '#2c2f35', '#101214');
-    metal(344, 84, 16, 14, 2, '#2c2f35', '#101214');
-    poli([[290,134],[326,134],[330,176],[294,178]], '#3c4a36', '#1c2419');
-    metal(380, 80, 36, 8, 4, '#4a4f57', '#181b1f');
-    mao(190, 148);
+    manga(true); manga(false);
+    peca(8, 180, 14, 22, '#3a3e45', { brilho:true });               // cano longo
+    peca(0, 22, 26, 30, '#2c2f35');                                  // freio de boca
+    peca(130, 214, 28, 34, '#25282e', { brilho:true });              // luneta, tubo da frente
+    peca(214, 262, 38, 46, '#1d2025', { brilho:true });              // luneta, centro
+    peca(262, 308, 28, 32, '#25282e', { brilho:true });              // luneta, ocular
+    peca(180, 330, 56, 70, '#4b5a44', { claro:'#6b7d62', escuro:'#1e261b' }); // corpo verde
+    peca(300, 400, 34, 38, '#3c4a36', { dx:-26 });                   // carregador
+    peca(330, 430, 48, 60, '#3c4a36');                               // empunhadura
+    peca(408, 520, 78, 118, '#3c4a36', { claro:'#5d6d56', escuro:'#1b2217', semTopo:true }); // coronha
+    mao(352, false);
   } else if (id === 'deagle') {
-    metal(130, 96, 220, 38, 6, '#c8ccd2', '#7d838c');
-    metal(60, 104, 90, 24, 4, '#aeb3ba', '#6b7078');
-    poli([[330,124],[372,124],[386,200],[346,204]], '#2c2f35', '#101214');
-    metal(300, 130, 30, 22, 6, '#3b3f46', '#14171b');
-    metal(344, 90, 26, 12, 2, '#555a62', '#1b1e23');
-    metal(66, 92, 12, 12, 2, '#555a62', '#1b1e23');
-    mao(300, 150);
+    g.save(); g.translate(0, 60);
+    manga(false);
+    peca(40, 250, 40, 56, '#c3c8cf', { claro:'#eef1f4', escuro:'#6c727b', brilho:true }); // ferrolho prateado
+    peca(26, 60, 22, 26, '#9aa0a8', { claro:'#cdd2d8' });                              // boca do cano
+    peca(250, 400, 46, 60, '#2c2f35', { claro:'#4a4f57' });                            // empunhadura
+    peca(24, 40, 8, 10, '#222');                                                        // massa de mira
+    mao(290, false);
+    g.restore();
   } else if (id === 'usp') {
-    metal(140, 100, 210, 34, 5, '#4a4f57', '#181b1f');
-    metal(40, 108, 130, 22, 4, '#33373d', '#101214');
-    poli([[324,128],[364,128],[378,196],[338,200]], '#2c2f35', '#101214');
-    metal(296, 132, 28, 20, 6, '#3b3f46', '#14171b');
-    metal(340, 92, 24, 10, 2, '#555a62', '#1b1e23');
-    mao(290, 146);
+    g.save(); g.translate(0, 60);
+    manga(false);
+    peca(14, 100, 24, 26, '#2c2f35', { brilho:true });               // silenciador
+    peca(80, 250, 38, 52, '#454a52', { brilho:true });               // ferrolho
+    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });          // empunhadura
+    peca(76, 88, 8, 10, '#222');
+    mao(290, false);
+    g.restore();
   } else {
-    metal(150, 100, 200, 34, 5, '#3d4249', '#15181c');
-    metal(80, 108, 90, 22, 4, '#33373d', '#101214');
-    poli([[326,128],[366,128],[380,196],[340,200]], '#2c2f35', '#101214');
-    metal(298, 132, 28, 20, 6, '#3b3f46', '#14171b');
-    metal(340, 92, 22, 10, 2, '#555a62', '#1b1e23');
-    mao(290, 146);
+    // glock
+    g.save(); g.translate(0, 60);
+    manga(false);
+    peca(40, 250, 38, 52, '#3d4249', { brilho:true });               // ferrolho
+    peca(26, 46, 16, 20, '#2c2f35');                                 // boca do cano
+    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });          // empunhadura
+    peca(36, 48, 8, 10, '#222');
+    mao(290, false);
+    g.restore();
   }
 }
 
@@ -133,11 +177,41 @@ function desenharArma(canvas, id) {
 
 function redesenharArmaNaTela() {
   desenharArma(document.getElementById('armaCanvas'), armaId);
-  const cl = document.getElementById('clarao');
-  cl.style.left = '-30px'; cl.style.top = '16%';
   const nome = document.getElementById('armaAtualNome');
   if (nome) nome.textContent = armaAtual().nome;
 }
+
+// a arma balança de leve quando a visão gira, como se tivesse peso
+let balanco = 0, yawAnterior = 0;
+function balancarArma(dt) {
+  const a = document.getElementById('arma');
+  const giro = (yaw - yawAnterior) / Math.max(dt, 0.001);
+  yawAnterior = yaw;
+  balanco += (Math.max(-1, Math.min(1, giro * 0.25)) - balanco) * Math.min(1, dt * 8);
+  a.style.transform = 'translateX(calc(-50% + ' + (-balanco * 38) + 'px)) rotate(' + (balanco * 2.2) + 'deg)';
+}
+
+/* =====================================================
+   LUNETA DA AWP: botão direito abre 2x, depois 4x, depois fecha
+   ===================================================== */
+function atualizarLuneta() {
+  const aberta = zoom > 1;
+  document.getElementById('luneta').classList.toggle('ativa', aberta);
+  document.getElementById('lunetaZoom').textContent = zoom + 'x';
+  // com a luneta aberta, a mira em cruz e a arma somem
+  mira.style.visibility = aberta ? 'hidden' : 'visible';
+  document.getElementById('arma').style.visibility = aberta ? 'hidden' : 'visible';
+}
+
+document.addEventListener('mousedown', function (e) {
+  if (e.button !== 2 || !rodando || pausado || modo !== 'fps') return;
+  if (!armaAtual().luneta) return;
+  zoom = (zoom === 1) ? 2 : (zoom === 2 ? 4 : 1);
+  atualizarLuneta();
+});
+
+// trocar de arma ou sair da partida fecha a luneta
+function fecharLuneta() { zoom = 1; atualizarLuneta(); }
 
 /* ---------- Som de tiro de arma de verdade ---------- */
 let ctxSom = null;
@@ -188,20 +262,17 @@ function tocarArma(forcar) {
     saida.connect(c.destination);
     saida.connect(reverb);
 
-    // 1) estalo seco e agudo
     const n1 = c.createBufferSource(); n1.buffer = ruidoBuf(c, 0.06);
     const f1 = c.createBiquadFilter(); f1.type = 'highpass'; f1.frequency.value = p.estalo * 0.5;
     const g1 = c.createGain(); g1.gain.setValueAtTime(vol, t); g1.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     n1.connect(f1); f1.connect(g1); g1.connect(saida); n1.start(t);
 
-    // 2) estouro do gás
     const n2 = c.createBufferSource(); n2.buffer = ruidoBuf(c, p.dur);
     const f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.Q.value = 0.7;
     f2.frequency.setValueAtTime(p.corpo * 3, t); f2.frequency.exponentialRampToValueAtTime(p.corpo * 0.5, t + p.dur);
     const g2 = c.createGain(); g2.gain.setValueAtTime(vol * 0.95, t); g2.gain.exponentialRampToValueAtTime(0.001, t + p.dur);
     n2.connect(f2); f2.connect(g2); g2.connect(saida); n2.start(t);
 
-    // 3) pancada grave
     const o = c.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(p.grave * 2.2, t); o.frequency.exponentialRampToValueAtTime(p.grave * 0.4, t + 0.14);
     const g3 = c.createGain(); g3.gain.setValueAtTime(vol * 0.9, t); g3.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
@@ -209,7 +280,6 @@ function tocarArma(forcar) {
   } catch (e) {}
 }
 
-// o jogo passa a usar o som novo
 tocarTiro = tocarArma;
 
 /* ---------- Cadência: cada arma atira no seu ritmo ---------- */
@@ -219,6 +289,7 @@ let rajada = null;
 function intervaloArma() { return 60000 / armaAtual().rpm; }
 
 function filtrarTiro(e) {
+  if (e.button !== 0) return;
   if (!rodando || pausado || e.isTrusted === false) return;
   const agora = performance.now();
   if (agora - ultimoTiro < intervaloArma()) { e.stopImmediatePropagation(); e.preventDefault(); return; }
@@ -251,6 +322,7 @@ function montarArmas() {
     card.className = 'arma-card' + (a.id === armaId ? ' sel' : '');
     const cv = document.createElement('canvas');
     desenharArma(cv, a.id);
+    cv.style.maxWidth = '110px';
     card.appendChild(cv);
     const barra = Math.max(4, Math.round(a.rpm / RPM_MAX * 100));
     card.insertAdjacentHTML('beforeend',
@@ -260,15 +332,15 @@ function montarArmas() {
       trocarArmaPorId(a.id);
       montarArmas();
       tocarArma(true);
-      if (typeof salvarNaNuvem === 'function') salvarNaNuvem();
+      if (typeof salvarNaNuvem === 'function') salvarNaNuvem(null);
     };
     grade.appendChild(card);
   });
   const a = armaAtual();
   document.getElementById('armaInfo').textContent =
     a.nome + ': ' + a.rpm + ' tiros por minuto. ' +
-    (a.id === 'awp' ? 'Muito lenta, um tiro por vez. Treina precisão.' :
-     a.auto ? 'Automática. Segure o botão do mouse para atirar em rajada.' : 'Semiautomática. Um clique por tiro.');
+    (a.luneta ? 'Sniper com luneta: no modo Primeira Pessoa, o botão direito abre o zoom 2x e depois 4x. ' : '') +
+    (a.auto ? 'Automática. Segure o botão do mouse para atirar em rajada.' : 'Semiautomática. Um clique por tiro.');
 }
 
 document.getElementById('btnEscolherArma').onclick = function () { montarArmas(); mostrar('telaArmas'); };
@@ -278,7 +350,6 @@ document.getElementById('btnArmaOk').onclick = function () { mostrar('telaNiveis
 let musicaOn = (function () { try { return localStorage.getItem('cs-musica') !== 'off'; } catch (e) { return true; } })();
 let musica = { ctx:null, mestre:null, timer:null, tocando:false, passo:0 };
 
-// progressão suave: Am7, Fmaj7, Cmaj7, G6
 const ACORDES = [[57,60,64,67], [53,57,60,64], [48,52,55,59], [55,59,62,64]];
 const MELODIA = [76, 74, 72, 74, 71, 72, 69, 71];
 function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
@@ -360,20 +431,20 @@ document.getElementById('btnMusica').onclick = function () {
 const ligarCSBase = ligarCS;
 ligarCS = function (sim) {
   ligarCSBase(sim);
+  if (!sim) { zoom = 1; atualizarLuneta(); }
   document.getElementById('btnMusica').style.display = (!sim && window.Nuvem && Nuvem.usuario) ? 'block' : 'none';
   if (sim) pararMusica(); else if (musicaOn && window.Nuvem && Nuvem.usuario) iniciarMusica();
 };
 
-// chamado pelo script.js quando o login termina
 function aoEntrarNoLobby() {
   document.getElementById('btnMusica').style.display = 'block';
   if (musicaOn) iniciarMusica();
 }
 
-// navegadores só liberam áudio depois de um clique: o primeiro clique liga a música
 document.addEventListener('click', function () {
   if (musicaOn && !rodando && window.Nuvem && Nuvem.usuario) iniciarMusica();
 });
 
 atualizarBotaoMusica();
 montarArmas();
+atualizarLuneta();
