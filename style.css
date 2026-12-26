@@ -131,12 +131,12 @@ html, body { margin:0; height:100%; overflow:hidden; background:#0d1117; color:#
 #setaDir { right:30px; }
 @keyframes piscar { 50% { opacity:.35; } }
 
-/* Arma na posição do CS2: canto de baixo à direita, inclinada para dentro da tela */
-#arma { position:fixed; right:3vw; bottom:-8px; z-index:5; pointer-events:none; display:none; transform-origin:70% 100%; }
-#armaCanvas { display:block; width:min(430px, 40vw); height:auto; }
+/* Arma grande, com as duas mãos, em primeira pessoa */
+#arma { position:fixed; right:-2vw; bottom:-6px; z-index:5; pointer-events:none; display:none; transform-origin:70% 100%; }
+#armaCanvas { display:block; width:min(760px, 62vw); height:auto; filter:drop-shadow(0 10px 18px rgba(0,0,0,.55)); }
 #arma.tiro #armaCanvas { animation:coiceArma .09s ease-out; }
 @keyframes coiceArma { 0% { transform:translate(0,0) rotate(0); } 35% { transform:translate(6px,14px) rotate(1.6deg); } 100% { transform:translate(0,0) rotate(0); } }
-#clarao { position:absolute; left:11%; top:20%; width:110px; height:110px; margin:-55px 0 0 -55px; border-radius:50%;
+#clarao { position:absolute; left:15%; top:12%; width:140px; height:140px; margin:-70px 0 0 -70px; border-radius:50%;
   background:radial-gradient(circle, #fff 0 20%, #ffd24a 35%, rgba(255,140,0,0) 70%); opacity:0; pointer-events:none; }
 #arma.tiro #clarao { animation:clarao .08s ease-out; }
 @keyframes clarao { 0% { opacity:1; transform:scale(.6); } 100% { opacity:0; transform:scale(1.5); } }
@@ -157,7 +157,7 @@ html, body { margin:0; height:100%; overflow:hidden; background:#0d1117; color:#
 .arma-card { background:#161d27; border:2px solid #2a3547; border-radius:12px; padding:12px 10px; cursor:pointer; transition:.15s; text-align:center; }
 .arma-card:hover { border-color:#f0a30a; transform:translateY(-3px); }
 .arma-card.sel { border-color:#f0a30a; background:#2a2210; }
-.arma-card canvas { display:block; margin:0 auto 6px; width:100%; max-width:150px; height:auto; }
+.arma-card canvas { display:block; margin:0 auto 6px; width:100%; max-width:150px; height:auto; background:#0d1117; border-radius:6px; }
 .arma-card b { display:block; font-size:16px; letter-spacing:1px; }
 .arma-card small { color:#8b98a8; }
 .arma-card .barra-cad { height:6px; background:#0d1117; border-radius:3px; margin:8px 6px 0; overflow:hidden; }

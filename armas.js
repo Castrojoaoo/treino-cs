@@ -1,9 +1,8 @@
 /* =====================================================
-   ARMAS, LUNETA, SOM E MÚSICA (versão 9)
+   ARMAS, LUNETA, SOM E MÚSICA (versão 9.2)
    Vem DEPOIS do script.js. Usa as variáveis dele.
    ===================================================== */
 
-// cadência em tiros por minuto (valores do CS2). A AWP foi acelerada para ficar jogável.
 const ARMAS = [
   { id:'glock',  nome:'Glock-18',     tipo:'Pistola', rpm:400, auto:false, som:'pistola' },
   { id:'usp',    nome:'USP-S',        tipo:'Pistola', rpm:353, auto:false, som:'silenciada' },
@@ -26,140 +25,245 @@ function trocarArmaPorId(id) {
 }
 
 /* =====================================================
-   DESENHO DAS ARMAS NA ANGULAÇÃO DO CS2
-   No jogo, a arma fica no canto de baixo à direita, pequena,
-   com o cano inclinado para o centro da tela. Desenhamos a arma
-   em pé e giramos tudo em torno da mão. Cada peça tem face da
-   frente, realce e sombra para dar volume.
+   DESENHO DAS ARMAS: duas mãos, mais detalhe e sombreado
    ===================================================== */
 function desenharArma(canvas, id) {
-  const W = 520, H = 420;
+  const W = 900, H = 620;
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, W, H);
   g.lineJoin = 'round'; g.lineCap = 'round';
 
-  const ANGULO = -24 * Math.PI / 180;     // inclinação em direção ao centro da tela
-  const ESCALA = 0.86;                    // tamanho da arma
+  function grad(x0, y0, x1, y1, paradas) {
+    const gr = g.createLinearGradient(x0, y0, x1, y1);
+    paradas.forEach(function (p) { gr.addColorStop(p[0], p[1]); });
+    return gr;
+  }
+  function caminho(pts) {
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.closePath();
+  }
+  function poli(pts, preench, contorno, largura) {
+    caminho(pts);
+    g.fillStyle = preench; g.fill();
+    g.strokeStyle = contorno || 'rgba(0,0,0,.85)'; g.lineWidth = largura || 2; g.stroke();
+  }
+  function shade(hex, q) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.max(0, Math.min(255, (n >> 16) + q));
+    const gg = Math.max(0, Math.min(255, ((n >> 8) & 255) + q));
+    const b = Math.max(0, Math.min(255, (n & 255) + q));
+    return 'rgb(' + r + ',' + gg + ',' + b + ')';
+  }
+  function metal(x, y, w, h, base, raio) {
+    g.save();
+    g.beginPath(); g.roundRect(x, y, w, h, raio || 4); g.clip();
+    g.fillStyle = grad(x, y, x + w, y, [[0, shade(base, 38)], [0.25, shade(base, 16)], [0.55, base], [1, shade(base, -45)]]);
+    g.fillRect(x, y, w, h);
+    g.fillStyle = grad(x, y, x, y + h, [[0, 'rgba(255,255,255,.18)'], [0.2, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,0,.28)']]);
+    g.fillRect(x, y, w, h);
+    g.restore();
+    g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(x, y, w, h, raio || 4); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x + 2, y + 3); g.lineTo(x + 2, y + h - 3); g.stroke();
+  }
+  function parafuso(x, y, r) {
+    g.fillStyle = grad(x - r, y - r, x + r, y + r, [[0, '#8d939c'], [1, '#2b2f36']]);
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 1; g.stroke();
+    g.beginPath(); g.moveTo(x - r * 0.6, y); g.lineTo(x + r * 0.6, y); g.stroke();
+  }
+  function ranhuras(x, y, w, h, passo, cor, horizontal) {
+    g.strokeStyle = cor; g.lineWidth = 1;
+    g.beginPath();
+    if (horizontal) { for (let yy = y; yy < y + h; yy += passo) { g.moveTo(x, yy); g.lineTo(x + w, yy); } }
+    else { for (let xx = x; xx < x + w; xx += passo) { g.moveTo(xx, y); g.lineTo(xx, y + h); } }
+    g.stroke();
+  }
+  function sombraDeContato(x, y, w, h) {
+    g.fillStyle = grad(x, y, x, y + h, [[0, 'rgba(0,0,0,.55)'], [1, 'rgba(0,0,0,0)']]);
+    g.fillRect(x, y, w, h);
+  }
+
+  function manga(xBase, larg, inclinacao) {
+    const x0 = xBase, x1 = xBase + larg;
+    g.save();
+    caminho([[x0, H + 10], [x0 + 30 + inclinacao, 430], [x1 - 10 + inclinacao, 410], [x1 + 70, H + 10]]);
+    g.fillStyle = grad(x0, 0, x1, 0, [[0, '#4b5a3b'], [0.5, '#36432b'], [1, '#1d2517']]);
+    g.fill(); g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 2.5; g.stroke();
+    g.clip();
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2;
+    for (let i = 0; i < 5; i++) {
+      g.beginPath(); g.moveTo(x0 + 20 + i * 18, H); g.quadraticCurveTo(x0 + 30 + i * 20 + inclinacao, 520, x0 + 40 + i * 14 + inclinacao, 430); g.stroke();
+    }
+    g.strokeStyle = 'rgba(255,255,255,.07)';
+    for (let i = 0; i < 3; i++) {
+      g.beginPath(); g.moveTo(x0 + 30 + i * 26, H); g.quadraticCurveTo(x0 + 44 + i * 24 + inclinacao, 520, x0 + 52 + i * 18 + inclinacao, 430); g.stroke();
+    }
+    g.restore();
+  }
+
+  function maoCom(cx, cy, escala, rot) {
+    g.save();
+    g.translate(cx, cy); g.rotate(rot); g.scale(escala, escala);
+    const luva = ['#3a3d42', '#25282c', '#121316'];
+    caminho([[-52, 30], [-60, -24], [-36, -64], [34, -66], [58, -28], [52, 40], [14, 78], [-26, 76]]);
+    g.fillStyle = grad(-60, -60, 60, 80, [[0, luva[0]], [0.55, luva[1]], [1, luva[2]]]); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.95)'; g.lineWidth = 3; g.stroke();
+    for (let i = 0; i < 4; i++) {
+      const yy = -52 + i * 26;
+      g.fillStyle = grad(-70, yy, 40, yy + 22, [[0, '#4a4e55'], [0.5, luva[1]], [1, luva[2]]]);
+      g.beginPath(); g.roundRect(-74, yy, 100, 23, 11); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(-46, yy + 4); g.lineTo(-46, yy + 19); g.stroke();
+      g.beginPath(); g.moveTo(-10, yy + 4); g.lineTo(-10, yy + 19); g.stroke();
+    }
+    g.fillStyle = grad(20, -70, 60, -10, [[0, '#4a4e55'], [1, luva[2]]]);
+    g.beginPath(); g.roundRect(14, -86, 30, 74, 14); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = grad(-40, 60, 40, 100, [[0, '#2e3136'], [1, '#14161a']]);
+    g.beginPath(); g.roundRect(-34, 62, 74, 44, 10); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.9)'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#b98259'; g.fillRect(-26, 104, 58, 8);
+    g.restore();
+  }
+
+  g.fillStyle = grad(0, H - 160, 0, H, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.45)']]);
+  g.fillRect(0, H - 160, W, 160);
+
+  const ANGULO = -18 * Math.PI / 180;
+  g.save();
+  g.translate(W * 0.60, H + 20);
+  g.rotate(ANGULO);
+  g.translate(0, -620);
   const cx = 0;
 
-  g.save();
-  g.translate(W * 0.70, H + 40);          // o pé da arma fica embaixo à direita
-  g.rotate(ANGULO);
-  g.scale(ESCALA, ESCALA);
-  g.translate(0, -520);
-
-  function peca(yTopo, yBase, wTopo, wBase, cor, opts) {
-    opts = opts || {};
-    const dx = opts.dx || 0;
-    const claro = opts.claro || '#6b717b', meio = cor || '#454a52', escuro = opts.escuro || '#17191d';
-    const xT = cx + dx;
-    const gr = g.createLinearGradient(xT - wBase / 2, 0, xT + wBase / 2, 0);
-    gr.addColorStop(0, claro); gr.addColorStop(0.45, meio); gr.addColorStop(1, escuro);
-    g.fillStyle = gr; g.strokeStyle = '#07080a'; g.lineWidth = 2.2;
-    g.beginPath();
-    g.moveTo(xT - wTopo / 2, yTopo); g.lineTo(xT + wTopo / 2, yTopo);
-    g.lineTo(xT + wBase / 2, yBase); g.lineTo(xT - wBase / 2, yBase);
-    g.closePath(); g.fill(); g.stroke();
-    if (!opts.semTopo) {
-      g.fillStyle = 'rgba(255,255,255,.16)';
-      g.beginPath();
-      g.moveTo(xT - wTopo / 2, yTopo); g.lineTo(xT + wTopo / 2, yTopo);
-      g.lineTo(xT + wTopo / 2 - 2, yTopo + 5); g.lineTo(xT - wTopo / 2 + 2, yTopo + 5);
-      g.closePath(); g.fill();
-    }
-    if (opts.brilho) {
-      g.fillStyle = 'rgba(255,255,255,.12)';
-      g.beginPath();
-      g.moveTo(xT - wTopo * 0.28, yTopo); g.lineTo(xT - wTopo * 0.08, yTopo);
-      g.lineTo(xT - wBase * 0.08, yBase); g.lineTo(xT - wBase * 0.28, yBase);
-      g.closePath(); g.fill();
-    }
+  function desenharAK() {
+    const mad = ['#c07a3a', '#8e5424', '#4f2c12'];
+    metal(cx - 7, 30, 14, 190, '#575c64', 3);
+    metal(cx - 13, 14, 26, 26, '#2f3238', 4);
+    ranhuras(cx - 12, 18, 24, 18, 5, 'rgba(0,0,0,.55)', true);
+    g.fillStyle = '#1b1d21'; g.beginPath(); g.ellipse(cx, 16, 7, 3, 0, 0, 7); g.fill();
+    metal(cx - 4, 180, 8, 44, '#2b2e33', 2);
+    metal(cx - 6, 150, 12, 18, '#202226', 2);
+    poli([[cx - 24, 230], [cx + 24, 230], [cx + 30, 340], [cx - 30, 340]], grad(cx - 30, 0, cx + 30, 0, [[0, mad[0]], [0.5, mad[1]], [1, mad[2]]]));
+    poli([[cx - 34, 330], [cx + 34, 330], [cx + 40, 440], [cx - 40, 440]], grad(cx - 40, 0, cx + 40, 0, [[0, mad[0]], [0.5, mad[1]], [1, mad[2]]]));
+    g.strokeStyle = 'rgba(40,20,8,.45)'; g.lineWidth = 1.2;
+    for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(cx - 28 + i * 7, 232); g.quadraticCurveTo(cx - 24 + i * 7 + (i % 2 ? 3 : -3), 330, cx - 36 + i * 9, 438); g.stroke(); }
+    ranhuras(cx - 30, 360, 60, 70, 7, 'rgba(0,0,0,.35)', true);
+    poli([[cx - 40, 430], [cx + 40, 430], [cx + 50, 520], [cx - 50, 520]], grad(cx - 50, 0, cx + 50, 0, [[0, '#6b717a'], [0.5, '#3a3e45'], [1, '#14161a']]));
+    ranhuras(cx - 42, 440, 84, 70, 9, 'rgba(255,255,255,.07)', true);
+    parafuso(cx - 30, 470, 4); parafuso(cx + 30, 470, 4); parafuso(cx, 500, 4);
+    metal(cx + 14, 448, 22, 12, '#23262b', 2);
+    poli([[cx - 20, 500], [cx + 26, 500], [cx + 64, 640], [cx + 12, 660]], grad(cx - 20, 0, cx + 64, 0, [[0, '#6e7178'], [0.5, '#33363c'], [1, '#101114']]));
+    ranhuras(cx + 4, 520, 30, 110, 12, 'rgba(255,255,255,.08)', true);
+    g.strokeStyle = '#17181b'; g.lineWidth = 7; g.beginPath(); g.moveTo(cx - 38, 500); g.quadraticCurveTo(cx - 60, 580, cx - 20, 600); g.stroke();
+    poli([[cx - 34, 520], [cx + 4, 520], [cx + 8, 620], [cx - 34, 620]], grad(cx - 34, 0, cx + 8, 0, [[0, mad[0]], [1, mad[2]]]));
+    ranhuras(cx - 30, 530, 34, 84, 6, 'rgba(0,0,0,.35)', true);
+    sombraDeContato(cx - 50, 520, 100, 14);
   }
 
-  function mira(yTopo) {
-    g.fillStyle = '#111'; g.strokeStyle = '#000'; g.lineWidth = 1.5;
-    g.beginPath(); g.roundRect(cx - 3, yTopo, 6, 16, 2); g.fill(); g.stroke();
-    g.fillStyle = '#e8b04a'; g.fillRect(cx - 1, yTopo + 2, 2, 5);
+  function desenharM4() {
+    const pr = '#3a3e45';
+    metal(cx - 6, 36, 12, 180, '#4a4e55', 3);
+    metal(cx - 15, 8, 30, 34, '#2a2d33', 4);
+    ranhuras(cx - 14, 12, 28, 26, 5, 'rgba(0,0,0,.6)', true);
+    g.fillStyle = '#121316'; g.beginPath(); g.ellipse(cx, 10, 8, 3, 0, 0, 7); g.fill();
+    metal(cx - 4, 198, 8, 22, '#202226', 2);
+    poli([[cx - 28, 210], [cx + 28, 210], [cx + 34, 340], [cx - 34, 340]], grad(cx - 34, 0, cx + 34, 0, [[0, '#575c64'], [0.55, pr], [1, '#121316']]));
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { g.fillStyle = '#0a0b0d'; g.beginPath(); g.ellipse(cx - 14 + j * 14, 230 + i * 28, 4, 8, 0, 0, 7); g.fill(); }
+    metal(cx - 9, 200, 18, 220, '#2b2e33', 2);
+    ranhuras(cx - 8, 204, 16, 214, 6, 'rgba(255,255,255,.12)', true);
+    poli([[cx - 38, 330], [cx + 38, 330], [cx + 46, 470], [cx - 46, 470]], grad(cx - 46, 0, cx + 46, 0, [[0, '#656b73'], [0.5, '#3c4047'], [1, '#141619']]));
+    ranhuras(cx - 40, 340, 80, 120, 10, 'rgba(255,255,255,.06)', true);
+    parafuso(cx - 28, 360, 4); parafuso(cx + 28, 360, 4);
+    metal(cx + 22, 392, 20, 14, '#1a1c20', 2);
+    metal(cx - 10, 304, 20, 26, '#2a2d33', 3);
+    g.fillStyle = '#0a0b0d'; g.beginPath(); g.arc(cx, 316, 4, 0, 7); g.fill();
+    poli([[cx - 18, 470], [cx + 24, 470], [cx + 30, 610], [cx - 14, 616]], grad(cx - 18, 0, cx + 30, 0, [[0, '#5a5f66'], [0.5, '#2c2f34'], [1, '#0f1012']]));
+    ranhuras(cx - 12, 490, 36, 110, 14, 'rgba(255,255,255,.08)', true);
+    poli([[cx - 36, 480], [cx + 4, 480], [cx + 10, 620], [cx - 40, 620]], grad(cx - 40, 0, cx + 10, 0, [[0, '#33363c'], [1, '#0b0c0e']]));
+    ranhuras(cx - 34, 500, 40, 110, 7, 'rgba(255,255,255,.08)', true);
+    sombraDeContato(cx - 46, 470, 92, 12);
   }
 
-  function mao(yTopo) {
-    const x = cx + 6;
-    const gr = g.createLinearGradient(x - 44, 0, x + 44, 0);
-    gr.addColorStop(0, '#d2a47c'); gr.addColorStop(0.6, '#b0805a'); gr.addColorStop(1, '#6e4a30');
-    g.fillStyle = gr; g.strokeStyle = '#3d2614'; g.lineWidth = 2;
-    g.beginPath(); g.roundRect(x - 44, yTopo, 88, 120, 30); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(60,35,18,.55)'; g.lineWidth = 2;
-    for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(x - 38, yTopo + 14 + i * 22); g.lineTo(x + 38, yTopo + 14 + i * 22); g.stroke(); }
+  function desenharAWP() {
+    const ver = '#56664d';
+    metal(cx - 5, 20, 10, 250, '#43474e', 3);
+    metal(cx - 12, 4, 24, 34, '#26292e', 4);
+    for (let i = 0; i < 4; i++) { g.fillStyle = '#0a0b0d'; g.fillRect(cx - 10, 10 + i * 7, 20, 2); }
+    metal(cx - 16, 150, 32, 66, '#202328', 8);
+    g.fillStyle = grad(cx - 12, 150, cx + 12, 150, [[0, 'rgba(120,180,255,.75)'], [1, 'rgba(10,30,60,.9)']]);
+    g.beginPath(); g.ellipse(cx, 152, 12, 5, 0, 0, 7); g.fill();
+    metal(cx - 13, 210, 26, 74, '#17191d', 6);
+    metal(cx - 18, 230, 36, 24, '#2c2f35', 5);
+    ranhuras(cx - 16, 233, 32, 18, 4, 'rgba(255,255,255,.18)', false);
+    metal(cx - 16, 278, 32, 58, '#202328', 8);
+    metal(cx - 22, 186, 44, 10, '#2a2d32', 3);
+    metal(cx - 22, 300, 44, 10, '#2a2d32', 3);
+    poli([[cx - 36, 280], [cx + 36, 280], [cx + 48, 470], [cx - 48, 470]], grad(cx - 48, 0, cx + 48, 0, [[0, '#7a8a70'], [0.5, ver], [1, '#1d261a']]));
+    ranhuras(cx - 40, 300, 80, 160, 11, 'rgba(0,0,0,.18)', true);
+    parafuso(cx - 28, 330, 4); parafuso(cx + 28, 330, 4);
+    metal(cx + 26, 380, 26, 14, '#1c2018', 2);
+    metal(cx + 40, 350, 44, 10, '#6b7078', 3);
+    g.fillStyle = '#d6d9de'; g.beginPath(); g.arc(cx + 86, 355, 9, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke();
+    poli([[cx - 18, 440], [cx + 20, 440], [cx + 24, 540], [cx - 14, 546]], grad(cx - 18, 0, cx + 24, 0, [[0, '#4a5642'], [1, '#161c13']]));
+    poli([[cx - 44, 460], [cx + 44, 460], [cx + 62, 640], [cx - 62, 640]], grad(cx - 62, 0, cx + 62, 0, [[0, '#6a7a60'], [0.5, '#46543f'], [1, '#161c13']]));
+    ranhuras(cx - 50, 480, 100, 150, 10, 'rgba(0,0,0,.2)', true);
+    sombraDeContato(cx - 48, 460, 96, 12);
   }
 
-  function manga() {
-    const gr = g.createLinearGradient(cx - 70, 0, cx + 70, 0);
-    gr.addColorStop(0, '#3a4a32'); gr.addColorStop(1, '#1b2418');
-    g.fillStyle = gr; g.strokeStyle = '#0b100a'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(cx - 52, 390); g.lineTo(cx + 52, 390); g.lineTo(cx + 84, 640); g.lineTo(cx - 84, 640); g.closePath(); g.fill(); g.stroke();
+  function desenharPistola(tipo) {
+    const cor = tipo === 'deagle' ? '#b9bec6' : (tipo === 'usp' ? '#3f434a' : '#34383e');
+    const compr = tipo === 'deagle' ? 270 : 240;
+    g.save(); g.translate(0, 120);
+    metal(cx - 24, 60, 48, compr, cor, 5);
+    ranhuras(cx - 22, 70, 44, 30, 5, 'rgba(0,0,0,.5)', true);
+    ranhuras(cx - 22, 70, 44, 30, 5, 'rgba(255,255,255,.12)', true);
+    metal(cx - 9, 40, 18, 30, tipo === 'usp' ? '#1f2227' : '#2a2d33', 3);
+    g.fillStyle = '#050607'; g.beginPath(); g.ellipse(cx, 42, 6, 2.5, 0, 0, 7); g.fill();
+    if (tipo === 'usp') { metal(cx - 13, 6, 26, 70, '#272a30', 6); ranhuras(cx - 12, 14, 24, 56, 6, 'rgba(255,255,255,.1)', true); }
+    metal(cx + 8, 130, 16, 10, '#14161a', 2);
+    metal(cx - 4, 50, 8, 10, '#14161a', 2);
+    g.fillStyle = '#f2f2f2'; g.fillRect(cx - 1, 52, 2, 4);
+    metal(cx - 16, compr + 40, 32, 10, '#14161a', 2);
+    poli([[cx - 32, compr + 50], [cx + 32, compr + 50], [cx + 38, compr + 210], [cx - 38, compr + 210]], grad(cx - 38, 0, cx + 38, 0, [[0, '#3b3f46'], [0.5, '#1f2227'], [1, '#08090a']]));
+    g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 1;
+    for (let i = 0; i < 14; i++) { g.beginPath(); g.moveTo(cx - 30 + i * 5, compr + 60); g.lineTo(cx - 36 + i * 5, compr + 200); g.stroke(); }
+    for (let j = 0; j < 14; j++) { g.beginPath(); g.moveTo(cx - 36, compr + 62 + j * 10); g.lineTo(cx + 36, compr + 62 + j * 10); g.stroke(); }
+    g.strokeStyle = '#121316'; g.lineWidth = 6; g.beginPath(); g.moveTo(cx - 30, compr + 60); g.quadraticCurveTo(cx - 52, compr + 100, cx - 22, compr + 120); g.stroke();
+    sombraDeContato(cx - 40, compr + 50, 80, 12);
+    g.restore();
   }
 
   if (id === 'ak') {
-    manga();
-    peca(18, 150, 16, 22, '#4a4f57', { brilho:true });
-    peca(6, 24, 22, 26, '#3a3e45');
-    mira(0);
-    peca(150, 232, 46, 62, '#9a5f2a', { claro:'#c78945', escuro:'#4a2b12' });
-    peca(232, 330, 62, 74, '#3f444c', { brilho:true });
-    peca(300, 420, 36, 40, '#8a5426', { dx:34, claro:'#b97a3a', escuro:'#3f2410' });
-    peca(330, 420, 54, 64, '#a8662b', { claro:'#cf9050', escuro:'#4a2b12' });
-    peca(400, 520, 76, 120, '#8a5426', { claro:'#bb803f', escuro:'#3f2410', semTopo:true });
-    mao(344);
+    manga(-170, 150, -20); manga(40, 170, 16);
+    desenharAK();
+    maoCom(cx - 4, 560, 1.25, -0.10);
+    maoCom(cx - 6, 360, 1.2, 0.05);
   } else if (id === 'm4') {
-    manga();
-    peca(14, 160, 15, 20, '#4a4f57', { brilho:true });
-    peca(2, 22, 24, 28, '#33373d');
-    mira(-2);
-    peca(160, 240, 48, 62, '#3a3e45', { brilho:true });
-    peca(240, 332, 60, 72, '#4f545c', { brilho:true });
-    peca(300, 420, 34, 38, '#2f333a', { dx:32 });
-    peca(332, 420, 48, 58, '#2f333a');
-    peca(404, 520, 70, 108, '#30343b', { claro:'#505660', semTopo:true });
-    mao(346);
+    manga(-170, 150, -20); manga(40, 170, 16);
+    desenharM4();
+    maoCom(cx - 14, 560, 1.25, -0.10);
+    maoCom(cx - 4, 300, 1.2, 0.05);
   } else if (id === 'awp') {
-    manga();
-    peca(8, 180, 14, 22, '#3a3e45', { brilho:true });
-    peca(0, 22, 26, 30, '#2c2f35');
-    peca(130, 214, 28, 34, '#25282e', { brilho:true });
-    peca(214, 262, 38, 46, '#1d2025', { brilho:true });
-    peca(262, 308, 28, 32, '#25282e', { brilho:true });
-    peca(180, 330, 56, 70, '#4b5a44', { claro:'#6b7d62', escuro:'#1e261b' });
-    peca(300, 400, 34, 38, '#3c4a36', { dx:-26 });
-    peca(330, 430, 48, 60, '#3c4a36');
-    peca(408, 520, 78, 118, '#3c4a36', { claro:'#5d6d56', escuro:'#1b2217', semTopo:true });
-    mao(352);
-  } else if (id === 'deagle') {
-    g.translate(0, 60);
-    manga();
-    peca(40, 250, 40, 56, '#c3c8cf', { claro:'#eef1f4', escuro:'#6c727b', brilho:true });
-    peca(26, 60, 22, 26, '#9aa0a8', { claro:'#cdd2d8' });
-    peca(250, 400, 46, 60, '#2c2f35', { claro:'#4a4f57' });
-    peca(24, 40, 8, 10, '#222');
-    mao(290);
-  } else if (id === 'usp') {
-    g.translate(0, 60);
-    manga();
-    peca(14, 100, 24, 26, '#2c2f35', { brilho:true });
-    peca(80, 250, 38, 52, '#454a52', { brilho:true });
-    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });
-    peca(76, 88, 8, 10, '#222');
-    mao(290);
+    manga(-170, 150, -20); manga(40, 170, 16);
+    desenharAWP();
+    maoCom(cx - 4, 580, 1.25, -0.10);
+    maoCom(cx - 6, 440, 1.2, 0.05);
   } else {
-    g.translate(0, 60);
-    manga();
-    peca(40, 250, 38, 52, '#3d4249', { brilho:true });
-    peca(26, 46, 16, 20, '#2c2f35');
-    peca(250, 400, 44, 58, '#2c2f35', { claro:'#4a4f57' });
-    peca(36, 48, 8, 10, '#222');
-    mao(290);
+    manga(-150, 150, -10); manga(10, 170, 10);
+    desenharPistola(id);
+    maoCom(cx - 4, 590, 1.3, -0.06);
+    maoCom(cx + 22, 560, 1.2, 0.10);
   }
+
   g.restore();
+  g.fillStyle = grad(0, 0, 0, H, [[0, 'rgba(255,255,255,.05)'], [0.5, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,0,.22)']]);
+  g.fillRect(0, 0, W, H);
 }
 
 /* ---------- Arma na tela ---------- */
@@ -176,7 +280,6 @@ function redesenharArmaNaTela() {
   atualizarLuneta();
 }
 
-// no CS2 a arma só balança um pouco para o lado oposto ao giro
 let balanco = 0, yawAnterior = 0;
 function balancarArma(dt) {
   const a = document.getElementById('arma');
@@ -187,19 +290,14 @@ function balancarArma(dt) {
 }
 
 /* =====================================================
-   LUNETA DA AWP
-   O botão direito abre 2x, depois 4x, depois fecha.
-   Fora da luneta, com a AWP, não existe mira nenhuma: a tela fica vazia.
-   Com as outras armas, a mira em cruz aparece normalmente.
+   LUNETA DA AWP: com a AWP, fora da luneta não há mira nenhuma
    ===================================================== */
 function atualizarLuneta() {
   const awp = !!armaAtual().luneta;
   const aberta = zoom > 1;
   document.getElementById('luneta').classList.toggle('ativa', aberta);
   document.getElementById('lunetaZoom').textContent = zoom + 'x';
-  // mira em cruz: some com a luneta aberta e some sempre com a AWP
   mira.style.visibility = (aberta || awp) ? 'hidden' : 'visible';
-  // a arma some com a luneta aberta
   document.getElementById('arma').style.visibility = aberta ? 'hidden' : 'visible';
 }
 
@@ -210,7 +308,7 @@ document.addEventListener('mousedown', function (e) {
   atualizarLuneta();
 });
 
-/* ---------- Som de tiro de arma de verdade ---------- */
+/* ---------- Som de tiro ---------- */
 let ctxSom = null;
 let reverb = null;
 
@@ -254,7 +352,6 @@ function tocarArma(forcar) {
     const p = PERFIL[armaAtual().som] || PERFIL.rifle;
     const t = c.currentTime;
     const vol = Math.pow(cfg.vol / 100, 1.5) * p.forca;
-
     const saida = c.createGain(); saida.gain.value = 1;
     saida.connect(c.destination);
     saida.connect(reverb);
@@ -279,7 +376,7 @@ function tocarArma(forcar) {
 
 tocarTiro = tocarArma;
 
-/* ---------- Cadência: cada arma atira no seu ritmo ---------- */
+/* ---------- Cadência ---------- */
 let ultimoTiro = 0;
 let rajada = null;
 
@@ -295,7 +392,6 @@ function filtrarTiro(e) {
 }
 document.addEventListener('mousedown', filtrarTiro, true);
 
-// segurando o botão: as automáticas disparam em rajada no ritmo da arma
 document.addEventListener('mousedown', function (e) {
   if (!rodando || pausado || !armaAtual().auto || e.button !== 0 || !e.isTrusted || !cliqueNoJogo(e)) return;
   clearInterval(rajada);
@@ -342,7 +438,7 @@ function montarArmas() {
 document.getElementById('btnEscolherArma').onclick = function () { montarArmas(); mostrar('telaArmas'); };
 document.getElementById('btnArmaOk').onclick = function () { mostrar('telaNiveis'); };
 
-/* ---------- Música calma do lobby, gerada no navegador ---------- */
+/* ---------- Música calma do lobby ---------- */
 let musicaOn = (function () { try { return localStorage.getItem('cs-musica') !== 'off'; } catch (e) { return true; } })();
 let musica = { ctx:null, mestre:null, timer:null, tocando:false, passo:0 };
 
@@ -423,7 +519,6 @@ document.getElementById('btnMusica').onclick = function () {
   atualizarBotaoMusica();
 };
 
-// a música só toca nos menus. Para quando a partida começa e volta ao sair.
 const ligarCSBase = ligarCS;
 ligarCS = function (sim) {
   ligarCSBase(sim);
