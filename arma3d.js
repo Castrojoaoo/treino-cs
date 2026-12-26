@@ -85,10 +85,11 @@ const MANGA   = mat(0xb0a98a, 0.0, 0.92, texPano);
 /* ---------- Peças básicas ----------
    Eixos da arma: z negativo = para frente (cano), y = para cima, x = direita.
    Os perfis são desenhados de lado, em [frente, altura], como numa foto de perfil. */
-function perfil(grupo, pontos, largura, material, x = 0, chanfro = 0.005) {
+function perfil(grupo, pontos, largura, material, x = 0, chanfro = 0.005, furo = null) {
   const s = new THREE.Shape();
   pontos.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1]));
   s.closePath();
+  if (furo) s.holes.push(new THREE.Path(furo.map(p => new THREE.Vector2(p[0], p[1]))));
   const prof = Math.max(0.001, largura - chanfro * 2);
   const geo = new THREE.ExtrudeGeometry(s, { depth: prof, bevelEnabled: chanfro > 0, bevelThickness: chanfro, bevelSize: chanfro, bevelOffset: -chanfro, bevelSegments: 3 });
   geo.translate(0, 0, -prof / 2);
@@ -135,7 +136,9 @@ function dedo(grupo, pontos, r) {
 
 /* ---------- Mãos ---------- */
 // mão da frente: apoia o guarda-mão por baixo, dedos sobem pelo lado direito
+let semMaos = false;      // o catálogo mostra só a arma
 function maoEsquerda(alvo, z, y, meia) {
+  if (semMaos) return;
   const g = new THREE.Group(); alvo.add(g);
   const k = 1.14, centro = new THREE.Vector3(0, y - 0.02, -z);
   g.scale.setScalar(k); g.position.copy(centro).multiplyScalar(1 - k);
@@ -157,6 +160,7 @@ function maoEsquerda(alvo, z, y, meia) {
 }
 // mão de trás: segura a empunhadura, indicador no gatilho
 function maoDireita(g, z, y) {
+  if (semMaos) return;
   const f = d => -(z + d);
   membro(g, [0.028, y - 0.020, f(-0.012)], [0.030, y - 0.090, f(-0.030)], 0.033, 0.032, LUVA);
   dedo(g, [[0.028, y + 0.006, f(0.000)], [0.026, y + 0.004, f(0.050)], [0.008, y + 0.000, f(0.072)]], 0.012);
@@ -199,7 +203,9 @@ function montarAK(g) {
   caixa(g, 0.003, 0.022, 0.003, 0, 0.078, 0.594, PRETO);
   tubo(g, 0.62, 0.665, 0.000, 0.016, ACO);
   // carregador curvo
-  perfil(g, [[0.045, -0.030], [0.135, -0.030], [0.150, -0.090], [0.178, -0.150], [0.222, -0.205], [0.158, -0.248], [0.108, -0.190], [0.072, -0.120], [0.050, -0.060]], 0.036, BAQUEL, 0, 0.008);
+  perfil(g, [[0.045, -0.030], [0.135, -0.030], [0.150, -0.090], [0.178, -0.150], [0.222, -0.205], [0.158, -0.248], [0.108, -0.190], [0.072, -0.120], [0.050, -0.060]], 0.036, ACO_ESC, 0, 0.008);
+  perfil(g, [[0.068, -0.040], [0.078, -0.040], [0.098, -0.110], [0.134, -0.180], [0.180, -0.230], [0.170, -0.235], [0.124, -0.184], [0.088, -0.112]], 0.040, ACO, 0, 0.001);
+  perfil(g, [[0.100, -0.040], [0.110, -0.040], [0.128, -0.104], [0.160, -0.166], [0.204, -0.214], [0.195, -0.219], [0.150, -0.170], [0.118, -0.106]], 0.040, ACO, 0, 0.001);
   // empunhadura, gatilho, coronha
   perfil(g, [[-0.075, -0.030], [-0.020, -0.030], [-0.055, -0.155], [-0.108, -0.142]], 0.036, BAQUEL, 0, 0.012);
   perfil(g, [[-0.020, -0.034], [0.050, -0.034], [0.042, -0.078], [-0.012, -0.078], [-0.012, -0.070], [0.034, -0.070], [0.040, -0.042], [-0.020, -0.042]], 0.010, ACO_ESC, 0, 0.002);
@@ -219,6 +225,10 @@ function montarM4(g) {
   [0.20, 0.23, 0.26, 0.29, 0.32, 0.35].forEach(z => {
     [-0.031, 0.031].forEach(x => caixa(g, 0.004, 0.030, 0.012, x, 0.008, z, PRETO));
   });
+  for (let z = 0.185; z < 0.365; z += 0.018) {      // trilhos dos lados e de baixo
+    [-0.036, 0.036].forEach(x => caixa(g, 0.008, 0.022, 0.009, x, 0.008, z, ACO_ESC));
+    caixa(g, 0.022, 0.008, 0.009, 0, -0.029, z, ACO_ESC);
+  }
   tubo(g, 0.37, 0.56, 0.008, 0.012, ACO_ESC);
   perfil(g, [[0.385, 0.012], [0.430, 0.012], [0.415, 0.095], [0.403, 0.095]], 0.024, ACO_ESC);
   tubo(g, 0.56, 0.615, 0.008, 0.016, ACO);
@@ -227,16 +237,20 @@ function montarM4(g) {
   perfil(g, [[-0.070, -0.035], [-0.018, -0.035], [-0.052, -0.160], [-0.102, -0.148]], 0.034, POLIM, 0, 0.011);
   perfil(g, [[-0.018, -0.040], [0.050, -0.040], [0.044, -0.080], [-0.012, -0.080], [-0.012, -0.072], [0.036, -0.072], [0.040, -0.048], [-0.018, -0.048]], 0.010, ACO_ESC, 0, 0.002);
   tubo(g, -0.24, -0.10, 0.004, 0.022, ACO_ESC);
-  perfil(g, [[-0.19, 0.032], [-0.36, 0.028], [-0.36, -0.110], [-0.30, -0.100], [-0.20, -0.028]], 0.044, POLIM, 0, 0.010);
+  perfil(g, [[-0.19, 0.032], [-0.36, 0.028], [-0.36, -0.110], [-0.30, -0.100], [-0.20, -0.028]], 0.044, POLIM, 0, 0.010, [[-0.248, -0.006], [-0.336, -0.006], [-0.336, -0.072], [-0.306, -0.072]]);
   maoEsquerda(g, 0.275, 0.004, 0.033);
   maoDireita(g, -0.060, -0.052);
 }
 
 function montarAWP(g) {
-  perfil(g, [[-0.34, -0.120], [-0.34, 0.000], [-0.16, 0.020], [0.20, 0.018], [0.42, 0.000], [0.42, -0.038], [0.12, -0.058], [-0.04, -0.052], [-0.12, -0.075]], 0.062, VERDE, 0, 0.018);
+  perfil(g, [[-0.37, -0.145], [-0.37, 0.000], [-0.16, 0.022], [0.20, 0.018], [0.42, 0.000], [0.42, -0.040], [0.13, -0.062], [-0.035, -0.056], [-0.062, -0.165], [-0.122, -0.170], [-0.215, -0.105]], 0.062, VERDE, 0, 0.016,
+    [[-0.104, -0.036], [-0.115, -0.118], [-0.190, -0.082], [-0.215, -0.040]]);
+  caixa(g, 0.064, 0.150, 0.018, 0, -0.072, -0.372, PRETO);      // soleira
+  caixa(g, 0.048, 0.022, 0.120, 0, 0.026, -0.270, VERDE);       // apoio do rosto
   tubo(g, -0.08, 0.22, 0.030, 0.022, ACO_ESC);
   tubo(g, 0.22, 0.74, 0.026, 0.014, ACO_ESC, 0, 0.012);
-  tubo(g, 0.74, 0.81, 0.026, 0.021, ACO);
+  tubo(g, 0.74, 0.82, 0.026, 0.023, ACO_ESC);
+  [0.755, 0.775, 0.795].forEach(z => caixa(g, 0.048, 0.014, 0.009, 0, 0.026, z, PRETO));
   // luneta
   tubo(g, -0.03, 0.20, 0.104, 0.022, PRETO);
   tubo(g, 0.20, 0.29, 0.104, 0.022, PRETO, 0, 0.038);
@@ -249,14 +263,13 @@ function montarAWP(g) {
   const bola = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), CROMO); bola.position.set(0.068, 0.030, 0.035); g.add(bola);
   perfil(g, [[0.040, -0.050], [0.115, -0.050], [0.120, -0.125], [0.050, -0.128]], 0.038, PRETO);
   perfil(g, [[-0.015, -0.052], [0.040, -0.052], [0.034, -0.092], [-0.012, -0.092], [-0.012, -0.084], [0.028, -0.084], [0.032, -0.060], [-0.015, -0.060]], 0.010, ACO_ESC, 0, 0.002);
-  perfil(g, [[-0.085, -0.045], [-0.030, -0.045], [-0.060, -0.165], [-0.112, -0.150]], 0.038, VERDE, 0, 0.012);
   maoEsquerda(g, 0.285, -0.014, 0.033);
   maoDireita(g, -0.068, -0.060);
 }
 
 function montarPistola(g, tipo) {
   const grande = tipo === 'deagle';
-  const slide = grande ? CROMO : (tipo === 'usp' ? ACO_ESC : POLIM);
+  const slide = grande ? mat(0xdde2ea, 0.65, 0.28) : (tipo === 'usp' ? ACO_ESC : POLIM);
   const c = grande ? 0.20 : 0.17;
   const larg = grande ? 0.040 : 0.032;
   perfil(g, [[-0.06, -0.005], [c, -0.005], [c, 0.038], [c - 0.012, 0.046], [-0.052, 0.046], [-0.062, 0.030]], larg, slide, 0, 0.007);
@@ -264,12 +277,19 @@ function montarPistola(g, tipo) {
   caixa(g, 0.004, 0.014, 0.045, larg / 2, 0.028, 0.055, PRETO);
   caixa(g, 0.006, 0.010, 0.008, 0, 0.051, c - 0.018, PRETO);
   [-0.009, 0.009].forEach(x => caixa(g, 0.008, 0.010, 0.010, x, 0.050, -0.045, PRETO));
-  perfil(g, [[-0.055, -0.035], [c - 0.01, -0.035], [c - 0.005, -0.005], [-0.055, -0.005]], larg - 0.004, grande ? ACO : POLIM);
+  perfil(g, [[-0.055, -0.035], [c - 0.01, -0.035], [c - 0.005, 0.004], [-0.055, 0.004]], larg - 0.004, grande ? slide : POLIM);
+  for (let i = 0; i < 7; i++) caixa(g, larg + 0.001, 0.003, 0.030, 0, -0.060 - i * 0.012, -0.040 - i * 0.0026, PRETO);      // textura do cabo
   tubo(g, c, c + 0.012, 0.022, 0.008, PRETO);
+  if (grande) {      // nervura no topo e medalhão no cabo
+    caixa(g, 0.018, 0.008, c, 0, 0.049, c / 2 - 0.02, ACO);
+    for (let z = 0.02; z < c - 0.03; z += 0.012) caixa(g, 0.020, 0.002, 0.005, 0, 0.054, z, PRETO);
+    [-0.021, 0.021].forEach(x => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.008, 14, 10), CROMO); m.scale.x = 0.35; m.position.set(x, -0.085, 0.048); g.add(m); });
+  }
   if (tipo === 'usp') { tubo(g, c, c + 0.15, 0.022, 0.018, ACO_ESC); tubo(g, c + 0.02, c + 0.13, 0.022, 0.019, PRETO); }
   perfil(g, [[-0.060, -0.030], [0.000, -0.030], [-0.028, -0.155], [-0.092, -0.142]], larg, POLIM, 0, 0.010);
   perfil(g, [[0.000, -0.034], [0.062, -0.034], [0.056, -0.075], [0.006, -0.075], [0.006, -0.067], [0.048, -0.067], [0.052, -0.042], [0.000, -0.042]], 0.009, ACO_ESC, 0, 0.002);
   maoDireita(g, -0.045, -0.048);
+  if (semMaos) return;
   // mão de apoio envolve a empunhadura por baixo
   const f = d => -(-0.045 + d);
   membro(g, [-0.030, -0.115, f(-0.010)], [-0.004, -0.140, f(0.000)], 0.030, 0.029, LUVA);
@@ -376,7 +396,41 @@ function quadro(agora) {
 }
 requestAnimationFrame(quadro);
 
-// o desenho antigo fica escondido (o armas.js continua usando-o nas miniaturas do menu)
+/* ---------- Catálogo: fotos de perfil feitas com os próprios modelos 3D ---------- */
+const fotos = {};
+function fotografar(id) {
+  if (fotos[id]) return fotos[id];
+  const grupo = new THREE.Group();
+  semMaos = true; AJUSTES[id].montar(grupo); semMaos = false;
+
+  const limite = new THREE.Box3().setFromObject(grupo);
+  const meio = limite.getCenter(new THREE.Vector3()), tam = limite.getSize(new THREE.Vector3());
+  const prop = 480 / 260;
+  const meiaL = Math.max(tam.z * 0.56, tam.y * 0.62 * prop), meiaA = meiaL / prop;
+  const cam = new THREE.OrthographicCamera(-meiaL, meiaL, meiaA, -meiaA, 0.01, 10);
+  cam.position.set(meio.x + 2, meio.y + 0.12, meio.z);
+  cam.lookAt(meio);
+
+  const luz = new THREE.DirectionalLight(0xffffff, 2.2); luz.position.set(2, 1.5, 0.5);
+  suporte.visible = false;
+  cena.add(grupo, luz);
+  render.setPixelRatio(1); render.setSize(480, 260, false);
+  render.render(cena, cam);
+  const foto = document.createElement('canvas'); foto.width = 480; foto.height = 260;
+  foto.getContext('2d').drawImage(render.domElement, 0, 0);
+  cena.remove(grupo, luz);
+  suporte.visible = true;
+  render.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  largura = 0;      // força voltar ao tamanho da tela no próximo quadro
+  return (fotos[id] = foto);
+}
+window.desenharArma = function (canvas, id) {
+  canvas.width = 480; canvas.height = 260;
+  canvas.getContext('2d').drawImage(fotografar(AJUSTES[id] ? id : 'ak'), 0, 0);
+};
+if (typeof montarArmas === 'function') montarArmas();
+
+// o desenho antigo fica escondido
 const estilo = document.createElement('style');
-estilo.textContent = '#arma { opacity:0 !important; }';
+estilo.textContent = '#arma { opacity:0 !important; } .arma-card canvas { max-width:200px !important; background:radial-gradient(circle, #6a7b94, #1b2431) !important; }';
 document.head.appendChild(estilo);
