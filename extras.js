@@ -6,7 +6,7 @@
    ===================================================== */
 (function () {
   /* ---------- Opções escolhidas ---------- */
-  const PADRAO_OP = { boneco:false, reflexo:false, recuo:true, aviso:true };
+  const PADRAO_OP = { boneco:false, reflexo:false, recuo:true, aviso:true, cobertura:false, colete:true };
   let op = Object.assign({}, PADRAO_OP);
   try { Object.assign(op, JSON.parse(localStorage.getItem('cs-extras') || '{}')); } catch (e) {}
   const salvarOp = () => { try { localStorage.setItem('cs-extras', JSON.stringify(op)); } catch (e) {} };
@@ -15,7 +15,8 @@
   let tiros = [];              // onde cada tiro caiu em relação ao alvo
   let seq = 0, melhorSeq = 0, cabecas = 0, ultimaCabeca = false, fechando = false, antesLiberado = null;
 
-  const variacao = () => !desafio && (op.boneco || op.reflexo);
+  const variacao = () => !desafio && (op.boneco || op.reflexo || op.cobertura);
+  const usaCobertura = () => !desafio && op.cobertura;
   const usaBoneco = () => !desafio && op.boneco;
   const usaReflexo = () => !desafio && op.reflexo;
   const usaRecuo = () => !desafio && op.recuo;
@@ -50,6 +51,11 @@
     .conq.ok { opacity:1; border-color:#f0a30a; background:#2a2210; }
     .conq small { display:block; color:#8b98a8; }
     #diaRanking { width:min(420px,94vw); margin-bottom:14px; }
+    .vida { position:absolute; left:-10%; width:120%; top:-14px; height:9px; background:#111; border:1px solid #000; border-radius:3px; }
+    .vida i { display:block; height:100%; width:100%; background:#2ecc71; border-radius:2px; }
+    .obstaculo { position:absolute; z-index:5; border:3px solid #1c1f24; box-shadow:0 14px 24px rgba(0,0,0,.5); }
+    .obstaculo.parede { background:repeating-linear-gradient(0deg, transparent 0 46px, rgba(0,0,0,.25) 46px 49px), linear-gradient(90deg,#b7a98c,#8d8068); }
+    .obstaculo.caixote { background:linear-gradient(45deg, transparent 47%, #5a3716 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, #5a3716 47% 53%, transparent 53%), #9a6a32; border:10px solid #6b431c; }
   `;
   document.head.appendChild(css);
 
@@ -57,7 +63,9 @@
 
   /* ---------- Menu: caixa "Treino extra" na tela de níveis ---------- */
   const LINHAS = [
-    { chave:'boneco',  nome:'Alvo',            a:'● Bolinha', b:'☺ Boneco',   dica:'Boneco: acertar a cabeça vale mais. Não entra no ranking.' },
+    { chave:'boneco',  nome:'Alvo',            a:'● Bolinha', b:'☺ Boneco',   dica:'Boneco: 100 de vida, dano de cada arma como no CS2. Não entra no ranking.' },
+    { chave:'colete',  nome:'Colete e capacete', a:'Sem',     b:'Com',        dica:'Só vale para o boneco. Com colete, o dano é menor.' },
+    { chave:'cobertura', nome:'Obstáculos',    a:'Sem',       b:'Com',        dica:'Alvos saem de trás de paredes e caixas e se escondem de novo. Não entra no ranking.' },
     { chave:'reflexo', nome:'Ritmo',           a:'Normal',    b:'⚡ Reflexo',  dica:'Reflexo: o alvo surge do lado e some em menos de 1 segundo. Não entra no ranking.' },
     { chave:'recuo',   nome:'Recuo da arma',   a:'Desligado', b:'Ligado',     dica:'A mira sobe a cada tiro. Puxe o mouse para baixo para compensar.' },
     { chave:'aviso',   nome:'Aviso de acerto', a:'Desligado', b:'Ligado',     dica:'Marcador na mira, "plim" e aviso de sequência.' }
@@ -223,6 +231,12 @@
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#f4d03f'; ctx.beginPath(); ctx.arc(x, y - 1.3 * r, 0.56 * r, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#e74c3c'; ctx.beginPath(); ctx.arc(x, y - 1.3 * r, 0.17 * r, 0, 7); ctx.fill();
+    const vida = Math.max(0, alvoFps && alvoFps.vida !== undefined ? alvoFps.vida : 100);
+    const larg = Math.max(44, r * 1.7), topo = y - 1.86 * r - 16;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#111'; ctx.fillRect(x - larg / 2 - 1, topo - 1, larg + 2, 10);
+    ctx.fillStyle = corVida(vida); ctx.fillRect(x - larg / 2, topo, larg * vida / 100, 8);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center'; ctx.fillText(vida, x, topo - 4);
     ctx.restore();
   };
 
@@ -295,11 +309,191 @@
     }
   };
 
+  /* ---------- Vida e dano, como no CS2 (boneco tem 100 de vida) ----------
+     sem = sem colete | com = com colete e capacete */
+  const DANO = {
+    ak:     { sem:36,  com:27,  cabSem:144, cabCom:111 },
+    m4:     { sem:33,  com:23,  cabSem:132, cabCom:92 },
+    awp:    { sem:115, com:112, cabSem:460, cabCom:448 },
+    glock:  { sem:30,  com:14,  cabSem:120, cabCom:56 },
+    usp:    { sem:35,  com:17,  cabSem:140, cabCom:70 },
+    deagle: { sem:53,  com:49,  cabSem:206, cabCom:192 }
+  };
+  // zona: cabeca, peito (e braços), barriga (x1,25) ou perna (x0,75, o colete não protege)
+  function danoDe(zona) {
+    const d = DANO[armaId] || DANO.ak;
+    if (zona === 'cabeca') return op.colete ? d.cabCom : d.cabSem;
+    if (zona === 'perna') return Math.floor(d.sem * 0.75);
+    const base = op.colete ? d.com : d.sem;
+    return zona === 'barriga' ? Math.floor(base * 1.25) : base;
+  }
+  function corVida(v) { return v > 60 ? '#2ecc71' : v > 30 ? '#f0c40a' : '#e74c3c'; }
+
+  // tira vida do boneco e devolve true quando ele cai
+  function ferir(zona, x, y) {
+    const d = danoDe(zona);
+    alvo.vida = Math.max(0, alvo.vida - d);
+    const barra = alvo.querySelector && alvo.querySelector('.vida i');
+    if (barra) { barra.style.width = alvo.vida + '%'; barra.style.background = corVida(alvo.vida); }
+    textoBase(x + 24, y, '-' + d, true);
+    if (alvo.vida <= 0) return true;
+    atirar();
+    if (op.aviso) {
+      const px = modo === 'fps' ? innerWidth / 2 : curX, py = modo === 'fps' ? innerHeight / 2 : curY - subiuPx;
+      efemero('marcador' + (zona === 'cabeca' ? ' cabeca' : ''), 240, '', px, py);
+      plim(zona === 'cabeca');
+    }
+    return false;
+  }
+
+  /* ---------- Obstáculos ---------- */
+  // Mira Livre: frações da tela
+  const PAREDES = [
+    { tipo:'parede',  x:0.17, y:0.40, w:0.11, h:0.50 },
+    { tipo:'caixote', x:0.44, y:0.60, w:0.13, h:0.30 },
+    { tipo:'parede',  x:0.71, y:0.40, w:0.11, h:0.50 }
+  ];
+  // Primeira Pessoa: ângulos em radianos
+  const MUROS = [
+    { tipo:'parede',  yaw:-1.05, meia:0.12, topo:0.18,  base:-0.30 },
+    { tipo:'parede',  yaw:-0.50, meia:0.12, topo:0.18,  base:-0.30 },
+    { tipo:'caixote', yaw:0,     meia:0.14, topo:-0.08, base:-0.30 },
+    { tipo:'parede',  yaw:0.50,  meia:0.12, topo:0.18,  base:-0.30 },
+    { tipo:'parede',  yaw:1.05,  meia:0.12, topo:0.18,  base:-0.30 }
+  ];
+  let paredesTela = [];
+
+  function limparParedes() { paredesTela.forEach(p => p.el.remove()); paredesTela = []; }
+  function montarParedes() {
+    limparParedes();
+    if (!usaCobertura() || modo !== 'livre') return;
+    PAREDES.forEach(function (p) {
+      const el = document.createElement('div');
+      el.className = 'obstaculo ' + p.tipo;
+      const r = { el:el, tipo:p.tipo, x:p.x * innerWidth, y:p.y * innerHeight, w:p.w * innerWidth, h:p.h * innerHeight };
+      el.style.cssText = 'left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px';
+      jogo.appendChild(el); paredesTela.push(r);
+    });
+  }
+  const naParede = (x, y) => paredesTela.some(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h);
+  const noMuro = () => usaCobertura() && MUROS.some(m => Math.abs(yaw - m.yaw) <= m.meia && pitch <= m.topo && pitch >= m.base);
+
+  // quanto o alvo está para fora: sai, fica um tempo, volta e espera escondido
+  function exposicao(t, fica) {
+    const u = t % (0.3 + fica + 0.3 + 0.45);
+    if (u < 0.3) return u / 0.3;
+    if (u < 0.3 + fica) return 1;
+    if (u < 0.6 + fica) return 1 - (u - 0.3 - fica) / 0.3;
+    return 0;
+  }
+  function tempoDeFora() { return usaReflexo() ? 0.45 : Math.max(0.6, nivelEfetivo(nivel).tempo / 1000 * 0.45); }
+  function ajustarPrazo() {
+    const n = nivelEfetivo(nivel);
+    let T = 0;
+    if (usaCobertura()) T = usaReflexo() ? 1900 : n.tempo + 1800;
+    else if (usaBoneco()) T = (usaReflexo() ? tempoReflexo(n) : n.tempo) + 1200;     // dá tempo de acertar várias vezes
+    if (!T) return;
+    clearTimeout(timer);
+    tRestante = T; tFim = performance.now() + T;
+    timer = setTimeout(function () { perder(); }, T);
+  }
+
+  const livreComExtras = window.novoAlvoLivre;
+  window.novoAlvoLivre = function () {
+    livreComExtras();
+    const a = alvo;
+    if (a._boneco) { a.vida = 100; a.appendChild(criar('<div class="vida"><i></i></div>')); }
+    if (usaCobertura() && paredesTela.length) {
+      const p = paredesTela[Math.floor(Math.random() * paredesTela.length)];
+      const w = parseFloat(a.style.width), h = parseFloat(a.style.height);
+      const x0 = p.x + (p.w - w) / 2;
+      if (p.tipo === 'caixote') a.peek = { x0:x0, y0:p.y + 14, x1:x0, y1:p.y - h - 4, t:0 };
+      else {
+        const x1 = Math.random() < 0.5 ? p.x - w - 6 : p.x + p.w + 6, y = p.y + p.h - h - 8;
+        a.peek = { x0:x0, y0:y, x1:x1, y1:y, t:0 };
+      }
+      a.peek.fica = tempoDeFora();
+      a.classList.remove('espiar-e', 'espiar-d');
+      a._x = a.peek.x0; a._y = a.peek.y0;
+      a.style.left = a._x + 'px'; a.style.top = a._y + 'px';
+      a.vx = 1; a.vy = 0; a._ultimo = performance.now();
+      cancelAnimationFrame(rafMov); rafMov = requestAnimationFrame(moverLivre);
+    }
+    ajustarPrazo();
+  };
+
+  const moverBase = moverLivre;
+  window.moverLivre = function (agora) {
+    const a = alvo;
+    if (!a || !a.peek) return moverBase(agora);
+    if (modo !== 'livre' || !rodando || pausado) return;
+    a.peek.t += Math.max(0, Math.min(0.05, (agora - a._ultimo) / 1000));
+    a._ultimo = agora;
+    const p = a.peek, f = exposicao(p.t, p.fica);
+    a._x = p.x0 + (p.x1 - p.x0) * f; a._y = p.y0 + (p.y1 - p.y0) * f;
+    a.style.left = a._x + 'px'; a.style.top = a._y + 'px';
+    rafMov = requestAnimationFrame(moverLivre);
+  };
+
+  const fpsComExtras = window.novoAlvoFps;
+  window.novoAlvoFps = function () {
+    fpsComExtras();
+    const a = alvoFps;
+    if (usaBoneco()) a.vida = 100;
+    if (usaCobertura()) {
+      const perto = usaReflexo() ? MUROS.slice(1, 4) : MUROS;
+      const m = perto[Math.floor(Math.random() * perto.length)];
+      if (m.tipo === 'caixote') a.peek = { y0:m.yaw, p0:m.topo - a.raio * 2.1, y1:m.yaw, p1:m.topo + a.raio * 2.3, t:0 };
+      else {
+        const lado = Math.random() < 0.5 ? -1 : 1, chao = m.base + a.raio * (usaBoneco() ? 2.2 : 2);
+        a.peek = { y0:m.yaw, p0:chao, y1:m.yaw + lado * (m.meia + a.raio * 1.15), p1:chao, t:0 };
+      }
+      a.peek.fica = tempoDeFora();
+      a.vyaw = 0; a.vpitch = 0; a.yaw = a.peek.y0; a.pitch = a.peek.p0;
+    }
+    ajustarPrazo();
+  };
+
+  const moverFpsBase = moverAlvoFps;
+  window.moverAlvoFps = function (dt) {
+    const a = alvoFps;
+    if (!a || !a.peek) return moverFpsBase(dt);
+    a.peek.t += dt;
+    const p = a.peek, f = exposicao(p.t, p.fica);
+    a.yaw = p.y0 + (p.y1 - p.y0) * f; a.pitch = p.p0 + (p.p1 - p.p0) * f;
+  };
+
+  // os muros são desenhados por cima dos alvos, na Primeira Pessoa
+  const cenaBase = desenharCena;
+  window.desenharCena = function (agora) {
+    cenaBase(agora);
+    if (!cenaAtiva || !usaCobertura()) return;
+    MUROS.forEach(function (m) {
+      const c = [paraTela(m.yaw - m.meia, m.topo), paraTela(m.yaw + m.meia, m.topo), paraTela(m.yaw + m.meia, m.base), paraTela(m.yaw - m.meia, m.base)];
+      if (c.some(v => !v)) return;
+      ctx.beginPath(); c.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](v.x, v.y)); ctx.closePath();
+      ctx.fillStyle = m.tipo === 'caixote' ? '#9a6a32' : '#a39678'; ctx.fill();
+      ctx.strokeStyle = m.tipo === 'caixote' ? '#5a3716' : '#4d4638'; ctx.lineWidth = m.tipo === 'caixote' ? 9 : 3; ctx.stroke();
+      ctx.lineWidth = m.tipo === 'caixote' ? 8 : 2;
+      ctx.beginPath();
+      if (m.tipo === 'caixote') { ctx.moveTo(c[0].x, c[0].y); ctx.lineTo(c[2].x, c[2].y); ctx.moveTo(c[1].x, c[1].y); ctx.lineTo(c[3].x, c[3].y); }
+      else [0.25, 0.5, 0.75].forEach(k => { ctx.moveTo(c[0].x + (c[3].x - c[0].x) * k, c[0].y + (c[3].y - c[0].y) * k); ctx.lineTo(c[1].x + (c[2].x - c[1].x) * k, c[1].y + (c[2].y - c[1].y) * k); });
+      ctx.stroke();
+    });
+  };
+
+  const ligarBase = ligarCS;
+  window.ligarCS = function (sim) {
+    ligarBase(sim);
+    if (!sim && !pausado) limparParedes();
+  };
+
   /* ---------- Tiro na mira livre ---------- */
   jogo.onmousedown = function (e) {
     if (!rodando || pausado || !alvo || e.button !== 0 || modo !== 'livre') return;
     if (!cliqueNoJogo(e)) return;
     const x = e.clientX, y = e.clientY - subiuPx;
+    if (naParede(x, y)) { atirar(); erros++; texto(x - 20, y - 30, 'Na parede', true); atualizar(); return; }
     const a = alvo, box = a.getBoundingClientRect();
     let acertou, cx, cy, raio;
     ultimaCabeca = false;
@@ -313,7 +507,12 @@
       acertou = Math.hypot(x - cx, y - cy) <= raio;
     }
     tiros.push({ x:(x - cx) / raio, y:(y - cy) / raio, ok:acertou });
-    if (acertou) { if (ultimaCabeca) cabecas++; acertar(x, y + subiuPx); }
+    if (acertou && a._boneco) {
+      const alt = (y - box.top) / box.height;
+      const zona = ultimaCabeca ? 'cabeca' : alt < 0.5 ? 'peito' : alt < 0.71 ? 'barriga' : 'perna';
+      if (ferir(zona, x, y)) { if (ultimaCabeca) cabecas++; acertar(x, y + subiuPx); }
+    }
+    else if (acertou) acertar(x, y + subiuPx);
     else { atirar(); erros++; texto(e.clientX - 20, y - 30, 'Errou', true); atualizar(); }
     ultimaCabeca = false;
   };
@@ -325,6 +524,7 @@
     const p = paraTela(alvoFps.yaw, alvoFps.pitch);
     const cx = canvasCena.width / 2, cy = canvasCena.height / 2;
     ultimaCabeca = false;
+    if (noMuro()) { atirar(); erros++; texto(cx + 20, cy - 40, 'Na parede', true); atualizar(); return; }
     if (!p) return tiroBase();
     const r = Math.max(5, alvoFps.raio * p.escala);
     if (!usaBoneco()) {
@@ -336,6 +536,8 @@
     const acertou = ultimaCabeca || (Math.abs(cx - p.x) <= 0.75 * r && cy >= p.y - 0.75 * r && cy <= p.y + 2.2 * r);
     tiros.push({ x:(cx - p.x) / hr, y:(cy - hy) / hr, ok:acertou });
     if (acertou) {
+      const zona = ultimaCabeca ? 'cabeca' : cy < p.y + 0.35 * r ? 'peito' : cy < p.y + 1.1 * r ? 'barriga' : 'perna';
+      if (!ferir(zona, cx, cy - 20)) { ultimaCabeca = false; return; }
       if (ultimaCabeca) cabecas++;
       const t = Math.round(performance.now() - inicio);
       acertos++; tempos.push(t);
@@ -353,6 +555,7 @@
     tiros = []; seq = 0; melhorSeq = 0; cabecas = 0; subiu = 0; subiuPx = 0; rajadaN = 0;
     antesLiberado = Object.assign({}, liberado);
     prepararBase();
+    montarParedes();
   };
 
   const salvarBase = salvarNaNuvem;
