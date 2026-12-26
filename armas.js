@@ -131,8 +131,6 @@ function desenharArma(canvas, id) {
     g.restore();
   }
 
-  g.fillStyle = grad(0, H - 160, 0, H, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,.45)']]);
-  g.fillRect(0, H - 160, W, 160);
 
   const ANGULO = -18 * Math.PI / 180;
   g.save();
@@ -262,8 +260,6 @@ function desenharArma(canvas, id) {
   }
 
   g.restore();
-  g.fillStyle = grad(0, 0, 0, H, [[0, 'rgba(255,255,255,.05)'], [0.5, 'rgba(255,255,255,0)'], [1, 'rgba(0,0,0,.22)']]);
-  g.fillRect(0, 0, W, H);
 }
 
 /* ---------- Arma na tela ---------- */
