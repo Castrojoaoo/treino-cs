@@ -1,0 +1,485 @@
+/* =====================================================
+   MAPAS em 3D, andando com WASD (inspirados no CS, desenho próprio).
+   Para desligar, apague a linha do mapas.js no index.html.
+   ===================================================== */
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const CEL = 3;                 // cada letra do mapa é um quadrado de 3 metros
+const META_BONECOS = 20;       // derrube 20 para terminar
+
+/* # parede   C caixa alta   c caixa baixa   S você começa aqui   . chão */
+const MAPAS = [
+  { id:'areia', nome:'AREIA', icone:'🏜️', texto:'Inspirado na Dust: corredor longo, portas duplas e caixas.',
+    ceu:0x9cc4e8, chao:0xc9ad7a, parede:'#c2a46f', junta:'#8f754a', caixa:'#8a6a3b',
+    grade:[
+      '###############',
+      '#.....#.......#',
+      '#.C...#..cc...#',
+      '#.....#.......#',
+      '#..#......#C..#',
+      '#..#..C...#...#',
+      '#..#......#...#',
+      '##.####.###.###',
+      '#......c......#',
+      '#.cC.......C..#',
+      '#.....##......#',
+      '#..C..##..c...#',
+      '#...S.........#',
+      '###############'] },
+  { id:'praca', nome:'PRAÇA', icone:'🕌', texto:'Inspirado na Mirage: praça aberta, pilares e passagens laterais.',
+    ceu:0xbfd8ee, chao:0xb9a58a, parede:'#d8c7a3', junta:'#a89572', caixa:'#5f7f8c',
+    grade:[
+      '###############',
+      '#....#...#....#',
+      '#.cc.......C..#',
+      '#....#...#....#',
+      '##.###...###.##',
+      '#.............#',
+      '#..#..C.c..#..#',
+      '#.............#',
+      '#..#..c.C..#..#',
+      '#.............#',
+      '##.###...###.##',
+      '#....C.....c..#',
+      '#......S......#',
+      '###############'] },
+  { id:'vila', nome:'VILA', icone:'🏘️', texto:'Inspirado na Inferno: becos estreitos, curvas e pouco espaço.',
+    ceu:0xa9bfd6, chao:0x8d8378, parede:'#b5654a', junta:'#7a3f2d', caixa:'#7b5a34',
+    grade:[
+      '###############',
+      '#......##.....#',
+      '#.##.c.##..C..#',
+      '#.##........#.#',
+      '#.....###.##..#',
+      '###.#.....##.##',
+      '#...#..C......#',
+      '#.c.####.###..#',
+      '#.........#...#',
+      '#.###.##..#.c.#',
+      '#.###.##......#',
+      '#..C.....###..#',
+      '#....S........#',
+      '###############'] }
+];
+
+// vida e dano como no CS2: boneco tem 100 de vida
+const DANO = {
+  ak:     { sem:36,  com:27,  cabSem:144, cabCom:111 },
+  m4:     { sem:33,  com:23,  cabSem:132, cabCom:92 },
+  awp:    { sem:115, com:112, cabSem:460, cabCom:448 },
+  glock:  { sem:30,  com:14,  cabSem:120, cabCom:56 },
+  usp:    { sem:35,  com:17,  cabSem:140, cabCom:70 },
+  deagle: { sem:53,  com:49,  cabSem:206, cabCom:192 }
+};
+const PASSO = { ak:4.1, m4:4.3, awp:3.8, glock:4.6, usp:4.6, deagle:4.4 };          // metros por segundo
+const COICE = { ak:0.016, m4:0.012, awp:0.05, glock:0.01, usp:0.008, deagle:0.04 }; // radianos por tiro
+
+function extras() {
+  let o = { colete:true, recuo:true };
+  try { Object.assign(o, JSON.parse(localStorage.getItem('cs-extras') || '{}')); } catch (e) {}
+  return o;
+}
+
+/* ---------- Telas e menu ---------- */
+const css = document.createElement('style');
+css.textContent = `
+  #mapa3d { position:fixed; left:0; top:0; width:100vw; height:100vh; z-index:1; display:none; }
+  #jogo .acerto { z-index:3; }
+  body.no-mapa #btnPausa, body.no-mapa #btnRankEsq { visibility:hidden; }
+  #telaMapas, #telaMapaFim { justify-content:safe center; }
+  .modos .modo-card.mapa-card { max-width:230px; }
+`;
+document.head.appendChild(css);
+
+function criar(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
+
+const cardModo = criar('<div class="modo-card" id="modoMapas"><div class="modo-icone">🗺️</div><h3>MAPAS (WASD)</h3><p>Ande pelo mapa em primeira pessoa e derrube os bonecos, como no CS.</p></div>');
+document.querySelector('#telaModo .modos').appendChild(cardModo);
+
+document.body.appendChild(criar('<div class="tela" id="telaMapas"><h1 class="titulo pequeno">ESCOLHA O <span>MAPA</span></h1>' +
+  '<p class="sub">WASD anda · Shift anda devagar · C agacha · R recarrega · botão direito usa a luneta da AWP · Esc pausa<br>Pare de andar antes de atirar: andando, o tiro espalha.</p>' +
+  '<div class="modos" id="listaMapas"></div>' +
+  '<div id="mapaArma" style="margin-bottom:12px">Arma: <select class="campo-sel" id="selArmaMapa"></select></div>' +
+  '<button class="btn sec peq" id="btnVoltarMapas">← Voltar</button></div>'));
+document.body.appendChild(criar('<div class="tela" id="telaMapaPausa"><h1 class="titulo">PAUSADO</h1><p class="sub">O jogo está parado</p>' +
+  '<button class="btn" id="mapaContinuar">CONTINUAR</button><button class="btn sec" id="mapaReiniciar">REINICIAR</button><button class="btn sec" id="mapaSair">VOLTAR AO MENU</button></div>'));
+document.body.appendChild(criar('<div class="tela" id="telaMapaFim"><h1 class="titulo">MAPA <span>LIMPO</span></h1><p class="sub" id="mapaResumo"></p>' +
+  '<div><button class="btn" id="mapaDenovo">JOGAR DE NOVO</button><button class="btn sec" id="mapaOutro">OUTRO MAPA</button></div></div>'));
+if (window.Municao) $('selArmaMapa').parentNode.after(window.Municao.opcao());
+
+/* ---------- Cena 3D ---------- */
+let renderer = null, cena, camera, solidos = [], caixas = [], livres = [], bonecos = [], marcas = [];
+let grade, mapa = null, inicioSpawn;
+const pos = new THREE.Vector3(), vel = new THREE.Vector3(), teclas = {};
+let olho = 1.6, coice = 0, ultimoTiro = 0, passoSom = 0;
+let abatidos = 0, criadosB = 0, disparos = 0, acertosT = 0, cabecas = 0, tempoJogo = 0, antes = 0, rodada = 0;
+
+const mundoX = c => (c - grade[0].length / 2 + 0.5) * CEL;
+const mundoZ = l => (l - grade.length / 2 + 0.5) * CEL;
+
+function textura(fundo, linha, tipo) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = fundo; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.07)'; g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3); }
+  g.strokeStyle = linha; g.lineWidth = tipo === 'caixa' ? 12 : 3;
+  if (tipo === 'caixa') { g.strokeRect(6, 6, 116, 116); g.beginPath(); g.moveTo(8, 8); g.lineTo(120, 120); g.stroke(); }
+  else if (tipo === 'parede') for (let y = 0; y <= 128; y += 32) {
+    g.beginPath(); g.moveTo(0, y); g.lineTo(128, y);
+    for (let x = (y / 32) % 2 ? 32 : 0; x <= 128; x += 64) { g.moveTo(x, y); g.lineTo(x, y + 32); }
+    g.stroke();
+  } else g.strokeRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function bloco(x, z, lado, alt, material) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(lado, alt, lado), material);
+  m.position.set(x, alt / 2, z); cena.add(m); solidos.push(m);
+  caixas.push({ x0:x - lado / 2, x1:x + lado / 2, z0:z - lado / 2, z1:z + lado / 2, alt:alt });
+}
+
+function montarMapa(m) {
+  if (!renderer) {
+    renderer = new THREE.WebGLRenderer({ antialias:true });
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    renderer.domElement.id = 'mapa3d';
+    jogo.appendChild(renderer.domElement);
+  }
+  mapa = m; grade = m.grade;
+  cena = new THREE.Scene();
+  cena.background = new THREE.Color(m.ceu);
+  cena.fog = new THREE.Fog(m.ceu, 30, 75);
+  camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 200);
+  camera.rotation.order = 'YXZ';
+  cena.add(new THREE.HemisphereLight(0xffffff, 0x665544, 1.6));
+  const sol = new THREE.DirectionalLight(0xfff2d8, 1.5); sol.position.set(12, 25, 8); cena.add(sol);
+
+  solidos = []; caixas = []; livres = []; bonecos = []; marcas = [];
+  const tp = textura(m.parede, m.junta, 'parede'); tp.wrapS = tp.wrapT = THREE.RepeatWrapping;
+  const matParede = new THREE.MeshLambertMaterial({ map:tp });
+  const matCaixa = new THREE.MeshLambertMaterial({ map:textura(m.caixa, 'rgba(0,0,0,.45)', 'caixa') });
+  const tc = textura('#' + new THREE.Color(m.chao).getHexString(), 'rgba(0,0,0,.12)', 'chao');
+  tc.wrapS = tc.wrapT = THREE.RepeatWrapping; tc.repeat.set(grade[0].length, grade.length);
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(grade[0].length * CEL, grade.length * CEL), new THREE.MeshLambertMaterial({ map:tc }));
+  chao.rotation.x = -Math.PI / 2; cena.add(chao); solidos.push(chao);
+
+  grade.forEach(function (linha, l) {
+    for (let c = 0; c < linha.length; c++) {
+      const ch = linha[c], x = mundoX(c), z = mundoZ(l);
+      if (ch === '#') bloco(x, z, CEL, 4.2, matParede);
+      else if (ch === 'C') bloco(x, z, 2.3, 2.1, matCaixa);
+      else if (ch === 'c') bloco(x, z, 1.8, 1.05, matCaixa);
+      else { livres.push({ c:c, l:l }); if (ch === 'S') inicioSpawn = { x:x, z:z }; }
+    }
+  });
+}
+
+/* ---------- Bonecos ---------- */
+function peca(g, geo, cor, x, y, z, zona) {
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color:cor }));
+  m.position.set(x, y, z); if (zona) m.userData.zona = zona;
+  g.add(m); return m;
+}
+function barraVida(b) {
+  const g = b.tela.getContext('2d');
+  g.clearRect(0, 0, 128, 20);
+  g.fillStyle = '#111'; g.fillRect(0, 0, 128, 20);
+  g.fillStyle = b.vida > 60 ? '#2ecc71' : b.vida > 30 ? '#f0c40a' : '#e74c3c';
+  g.fillRect(3, 3, 122 * b.vida / 100, 14);
+  b.sprite.material.map.needsUpdate = true;
+}
+function criarBoneco() {
+  const colete = extras().colete;
+  // nasce longe de você
+  const longe = livres.filter(p => Math.hypot(mundoX(p.c) - pos.x, mundoZ(p.l) - pos.z) > 11 &&
+    !bonecos.some(b => Math.hypot(mundoX(p.c) - b.g.position.x, mundoZ(p.l) - b.g.position.z) < 3));
+  const onde = longe[Math.floor(Math.random() * longe.length)] || livres[0];
+  const g = new THREE.Group();
+  const B = THREE.BoxGeometry;
+  [-0.14, 0.14].forEach(x => peca(g, new B(0.2, 0.85, 0.24), 0x3b4152, x, 0.425, 0, 'perna'));
+  peca(g, new B(0.46, 0.24, 0.27), 0x7a2f28, 0, 0.97, 0, 'barriga');
+  peca(g, new B(0.56, 0.44, 0.31), colete ? 0x2f3a2a : 0xb03a2e, 0, 1.31, 0, 'peito');
+  [-0.37, 0.37].forEach(x => peca(g, new B(0.14, 0.6, 0.17), 0xa3362b, x, 1.2, 0, 'peito'));
+  peca(g, new THREE.SphereGeometry(0.16, 16, 12), 0xe0a878, 0, 1.69, 0, 'cabeca');
+  if (colete) peca(g, new THREE.SphereGeometry(0.185, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x252b22, 0, 1.72, 0, 'cabeca');
+  peca(g, new B(0.09, 0.11, 0.6), 0x17181a, 0.16, 1.15, 0.3);
+  const tela = document.createElement('canvas'); tela.width = 128; tela.height = 20;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(tela) }));
+  sprite.scale.set(0.72, 0.11, 1); sprite.position.y = 2.1; g.add(sprite);
+  g.position.set(mundoX(onde.c), 0, mundoZ(onde.l));
+  cena.add(g);
+  const b = { g:g, tela:tela, sprite:sprite, vida:100, caminho:[], espera:0.4 + Math.random(), cel:onde, morto:0 };
+  barraVida(b); bonecos.push(b); criadosB++;
+}
+
+// caminho de um quadrado livre até outro (busca em largura)
+function caminho(de, ate) {
+  const chave = p => p.c + ',' + p.l;
+  const mapaLivre = new Map(livres.map(p => [chave(p), p]));
+  const veio = new Map([[chave(de), null]]);
+  const fila = [de];
+  while (fila.length) {
+    const p = fila.shift();
+    if (p.c === ate.c && p.l === ate.l) break;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+      const k = (p.c + d[0]) + ',' + (p.l + d[1]);
+      if (mapaLivre.has(k) && !veio.has(k)) { veio.set(k, p); fila.push(mapaLivre.get(k)); }
+    });
+  }
+  const volta = [];
+  for (let p = veio.has(chave(ate)) ? ate : null; p && veio.get(chave(p)); p = veio.get(chave(p))) volta.unshift(p);
+  return volta;
+}
+
+function moverBonecos(dt) {
+  bonecos.slice().forEach(function (b) {
+    if (b.morto) {
+      b.morto += dt;
+      b.g.rotation.x = -Math.min(1, b.morto * 4) * Math.PI / 2;
+      if (b.morto > 0.9) { cena.remove(b.g); bonecos.splice(bonecos.indexOf(b), 1); }
+      return;
+    }
+    const g = b.g.position;
+    if (b.caminho.length) {
+      const p = b.caminho[0], dx = mundoX(p.c) - g.x, dz = mundoZ(p.l) - g.z, d = Math.hypot(dx, dz);
+      const anda = 2.4 * dt;
+      if (d <= anda) { g.x += dx; g.z += dz; b.cel = p; b.caminho.shift(); if (!b.caminho.length) b.espera = 0.8 + Math.random() * 1.8; }
+      else { g.x += dx / d * anda; g.z += dz / d * anda; b.g.rotation.y = Math.atan2(dx, dz); }
+    } else {
+      b.g.rotation.y = Math.atan2(pos.x - g.x, pos.z - g.z);     // parado, olha para você
+      b.espera -= dt;
+      if (b.espera <= 0) {
+        const perto = livres.filter(p => Math.abs(p.c - b.cel.c) + Math.abs(p.l - b.cel.l) <= 5);
+        b.caminho = caminho(b.cel, perto[Math.floor(Math.random() * perto.length)]);
+        b.espera = 0.5;
+      }
+    }
+  });
+  const vivos = bonecos.filter(b => !b.morto).length;
+  if (vivos < 3 && criadosB < META_BONECOS) criarBoneco();
+}
+
+/* ---------- Andar ---------- */
+function bate(x, z) {
+  const r = 0.35;
+  return caixas.some(c => x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1);
+}
+function andar(dt) {
+  const frente = (teclas.KeyW ? 1 : 0) - (teclas.KeyS ? 1 : 0);
+  const lado = (teclas.KeyD ? 1 : 0) - (teclas.KeyA ? 1 : 0);
+  const agachado = !!teclas.KeyC, devagar = !!(teclas.ShiftLeft || teclas.ShiftRight);
+  let v = (PASSO[armaId] || 4.2) * (agachado ? 0.34 : devagar ? 0.52 : 1) * (zoom > 1 ? 0.5 : 1);
+  const n = Math.hypot(frente, lado) || 1;
+  const alvoX = (Math.sin(yaw) * frente + Math.cos(yaw) * lado) / n * v;
+  const alvoZ = (-Math.cos(yaw) * frente + Math.sin(yaw) * lado) / n * v;
+  const k = Math.min(1, dt * 12);
+  vel.x += (alvoX - vel.x) * k; vel.z += (alvoZ - vel.z) * k;
+  if (!bate(pos.x + vel.x * dt, pos.z)) pos.x += vel.x * dt; else vel.x = 0;
+  if (!bate(pos.x, pos.z + vel.z * dt)) pos.z += vel.z * dt; else vel.z = 0;
+  olho += ((agachado ? 1.05 : 1.6) - olho) * k;
+  const rapidez = Math.hypot(vel.x, vel.z);
+  if (rapidez > 3) { passoSom += rapidez * dt; if (passoSom > 1.9) { passoSom = 0; somPasso(); } }
+}
+function somPasso() {
+  if (!cfg.som || cfg.vol <= 0) return;
+  try {
+    const c = pegarCtx(), t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+    g.gain.setValueAtTime(Math.pow(cfg.vol / 100, 1.5) * 0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.12);
+  } catch (e) {}
+}
+
+/* ---------- Atirar ---------- */
+const raio = new THREE.Raycaster();
+function tiro() {
+  disparos++;
+  const rapidez = Math.hypot(vel.x, vel.z) / (PASSO[armaId] || 4.2);
+  let espalha = 0.002 + Math.max(0, rapidez - 0.34) * (armaId === 'awp' ? 0.12 : 0.065);
+  if (teclas.KeyC) espalha *= 0.6;
+  if (armaId === 'awp' && zoom === 1) espalha += 0.06;           // AWP sem luneta não é precisa
+  const ang = Math.random() * Math.PI * 2, r = Math.random() * espalha;
+  camera.updateMatrixWorld();
+  const dir = new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, -1).normalize().applyQuaternion(camera.quaternion);
+  raio.set(camera.position, dir);
+  cena.updateMatrixWorld();
+  const alvos = solidos.slice();
+  bonecos.forEach(b => { if (!b.morto) b.g.children.forEach(m => { if (m.userData.zona) alvos.push(m); }); });
+  const hit = raio.intersectObjects(alvos, false)[0];
+  atirar();
+  if (extras().recuo) coice += COICE[armaId] || 0.012;
+  if (!hit) { placar(); return; }
+  const zona = hit.object.userData.zona;
+  if (!zona) {                                                    // marca de bala na parede
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), new THREE.MeshBasicMaterial({ color:0x1b1712 }));
+    m.position.copy(hit.point); cena.add(m); marcas.push(m);
+    if (marcas.length > 40) cena.remove(marcas.shift());
+    placar();
+    return;
+  }
+  const b = bonecos.find(x => x.g === hit.object.parent);
+  const d = DANO[armaId] || DANO.ak, colete = extras().colete;
+  const dano = zona === 'cabeca' ? (colete ? d.cabCom : d.cabSem) : zona === 'perna' ? Math.floor(d.sem * 0.75)
+    : zona === 'barriga' ? Math.floor((colete ? d.com : d.sem) * 1.25) : (colete ? d.com : d.sem);
+  acertosT++;
+  b.vida = Math.max(0, b.vida - dano); barraVida(b);
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  if (b.vida > 0) { texto(cx + 24, cy - 40, '-' + dano, true); placar(); }
+  else {
+    b.morto = 0.001; b.sprite.visible = false; abatidos++;
+    if (zona === 'cabeca') cabecas++;
+    texto(cx + 24, cy - 40, zona === 'cabeca' ? 'NA CABEÇA!' : 'ABATIDO');
+    placar();
+    if (abatidos >= META_BONECOS) fim();
+  }
+}
+
+function placar() {
+  $('sAlvos').textContent = abatidos + '/' + META_BONECOS;
+  $('sAcertos').textContent = acertosT;
+  $('sErros').textContent = disparos - acertosT;
+  $('barra').style.width = (abatidos / META_BONECOS * 100) + '%';
+}
+
+/* ---------- Partida ---------- */
+function ligarTela() {
+  mostrar(null); ligarCS(true);
+  renderer.domElement.style.display = 'block';
+  document.body.classList.add('no-mapa');
+  $('dica').textContent = 'WASD anda · Shift devagar · C agacha · R recarrega · pare antes de atirar · Esc pausa';
+  mira.style.left = '50%'; mira.style.top = '50%';
+  mx = innerWidth / 2; my = innerHeight / 2;
+  prenderMouse();
+}
+
+function comecar(m) {
+  sairDaPartida();
+  modo = 'mapa';
+  montarMapa(m);
+  idPartida++; rodando = true; pausado = false;
+  pos.set(inicioSpawn.x, 0, inicioSpawn.z); vel.set(0, 0, 0);
+  yaw = 0; pitch = 0; zoom = 1; coice = 0; olho = 1.6;
+  abatidos = criadosB = disparos = acertosT = cabecas = 0; tempoJogo = 0;
+  Object.keys(teclas).forEach(k => delete teclas[k]);
+  if (window.Municao) window.Municao.resetar();
+  atualizarMira(); placar();
+  ligarTela();
+  for (let i = 0; i < 3; i++) criarBoneco();
+  antes = performance.now();
+  const minha = ++rodada;
+  requestAnimationFrame(function quadro(agora) {
+    if (minha !== rodada || modo !== 'mapa') return;
+    const dt = Math.max(0, Math.min(0.05, (agora - antes) / 1000));
+    antes = agora;
+    if (rodando && !pausado) {
+      tempoJogo += dt;
+      andar(dt); moverBonecos(dt);
+      if (performance.now() - ultimoTiro > 160) coice -= coice * Math.min(1, dt * 8);
+    }
+    desenhar();
+    if (rodando) requestAnimationFrame(quadro);
+  });
+}
+
+function desenhar() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // 90 graus na horizontal, como no CS; a luneta aproxima
+  camera.fov = 2 * Math.atan(1 / camera.aspect / (zoom === 1 ? 1 : zoom * 1.2)) * 180 / Math.PI;
+  camera.updateProjectionMatrix();
+  camera.position.set(pos.x, olho, pos.z);
+  camera.rotation.set(pitch + coice, -yaw, 0);
+  renderer.render(cena, camera);
+}
+
+function esconder() {
+  if (renderer) renderer.domElement.style.display = 'none';
+  document.body.classList.remove('no-mapa');
+}
+
+function pausarMapa() {
+  if (!rodando || pausado) return;
+  pausado = true;
+  Object.keys(teclas).forEach(k => delete teclas[k]);
+  if (document.pointerLockElement) document.exitPointerLock();
+  ligarCS(false);
+  mostrar('telaMapaPausa');
+}
+
+function sairDoMapa(tela) {
+  rodada++;
+  sairDaPartida();
+  esconder();
+  modo = 'livre';
+  atualizarLuneta();
+  mostrar(tela);
+}
+
+function fim() {
+  rodando = false; zoom = 1; atualizarLuneta();
+  if (document.pointerLockElement) document.exitPointerLock();
+  ligarCS(false);
+  let melhores = {};
+  try { melhores = JSON.parse(localStorage.getItem('cs-mapas') || '{}'); } catch (e) {}
+  const t = Math.round(tempoJogo * 10) / 10;
+  const recorde = !melhores[mapa.id] || t < melhores[mapa.id];
+  if (recorde) { melhores[mapa.id] = t; try { localStorage.setItem('cs-mapas', JSON.stringify(melhores)); } catch (e) {} }
+  $('mapaResumo').innerHTML = mapa.nome + '<br>Tempo: <b>' + t + ' s</b>' + (recorde ? ' · novo recorde!' : ' · recorde: ' + melhores[mapa.id] + ' s') +
+    '<br>Precisão: <b>' + Math.round(acertosT / Math.max(1, disparos) * 100) + '%</b> · Na cabeça: <b>' + cabecas + '</b> de ' + abatidos;
+  mostrar('telaMapaFim');
+}
+
+/* ---------- Botões e teclado ---------- */
+cardModo.onclick = function () {
+  const s = $('selArmaMapa');
+  s.innerHTML = ARMAS.map(a => '<option value="' + a.id + '"' + (a.id === armaId ? ' selected' : '') + '>' + a.nome + '</option>').join('');
+  mostrar('telaMapas');
+};
+$('selArmaMapa').onchange = function () { trocarArmaPorId(this.value); };
+MAPAS.forEach(function (m) {
+  const c = criar('<div class="modo-card mapa-card"><div class="modo-icone">' + m.icone + '</div><h3>' + m.nome + '</h3><p>' + m.texto + '</p></div>');
+  c.onclick = function () { comecar(m); };
+  $('listaMapas').appendChild(c);
+});
+$('btnVoltarMapas').onclick = function () { mostrar('telaModo'); };
+$('mapaContinuar').onclick = function () { pausado = false; antes = performance.now(); ligarTela(); };
+$('mapaReiniciar').onclick = function () { comecar(mapa); };
+$('mapaSair').onclick = function () { sairDoMapa('telaModo'); };
+$('mapaDenovo').onclick = function () { comecar(mapa); };
+$('mapaOutro').onclick = function () { sairDoMapa('telaMapas'); };
+
+// no mapa, só o botão CONTINUAR tira da pausa (o mouse precisa de um clique)
+const continuarBase = window.continuar;
+window.continuar = function () { if (modo !== 'mapa') continuarBase(); };
+
+document.addEventListener('pointerlockchange', function () {
+  if (modo === 'mapa' && document.pointerLockElement !== jogo) pausarMapa();
+});
+addEventListener('keydown', function (e) {
+  if (modo !== 'mapa' || !rodando || pausado) return;
+  teclas[e.code] = true;
+  if (e.code === 'Escape') pausarMapa(); else if (/^(Key|Space)/.test(e.code)) e.preventDefault();
+});
+addEventListener('keyup', function (e) { delete teclas[e.code]; });
+addEventListener('blur', function () { if (modo === 'mapa') pausarMapa(); });
+
+document.addEventListener('mousemove', function (e) {
+  if (modo !== 'mapa') return;
+  mira.style.left = '50%'; mira.style.top = '50%';
+  mx = innerWidth / 2; my = innerHeight / 2;
+  if (!rodando || pausado || document.pointerLockElement !== jogo) return;
+  const sens = cfg.sens / 5000 / zoom;
+  yaw += e.movementX * sens;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch - e.movementY * sens));
+});
+
+document.addEventListener('mousedown', function (e) {
+  if (modo !== 'mapa' || !rodando || pausado || !cliqueNoJogo(e)) return;
+  if (document.pointerLockElement !== jogo) { prenderMouse(); return; }
+  if (e.button === 2 && armaAtual().luneta) { zoom = zoom === 1 ? 2 : zoom === 2 ? 4 : 1; atualizarLuneta(); }
+  if (e.button === 0) { ultimoTiro = performance.now(); tiro(); }
+});
+
+window.Mapas = { lista:MAPAS, comecar:comecar, estado:() => ({ pos:pos, bonecos:bonecos, abatidos:abatidos, disparos:disparos }) };
