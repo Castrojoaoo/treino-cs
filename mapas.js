@@ -62,6 +62,14 @@ const MAPAS = [
       '###############'] }
 ];
 
+// inimigos: reacao = segundos até atirar | cad = intervalo entre tiros | chance = chance de acertar
+const NIVEL = {
+  facil:   { nome:'Fácil',   reacao:1.2, cad:0.85, chance:0.35, dano:7 },
+  medio:   { nome:'Médio',   reacao:0.8, cad:0.6,  chance:0.5,  dano:11 },
+  dificil: { nome:'Difícil', reacao:0.5, cad:0.42, chance:0.65, dano:16 }
+};
+const CURA = 15;               // vida que volta a cada inimigo abatido
+
 // vida e dano como no CS2: boneco tem 100 de vida
 const DANO = {
   ak:     { sem:36,  com:27,  cabSem:144, cabCom:111 },
@@ -71,7 +79,7 @@ const DANO = {
   usp:    { sem:35,  com:17,  cabSem:140, cabCom:70 },
   deagle: { sem:53,  com:49,  cabSem:206, cabCom:192 }
 };
-const PASSO = { ak:4.1, m4:4.3, awp:3.8, glock:4.6, usp:4.6, deagle:4.4 };          // metros por segundo
+const PASSO = { faca:5.3, ak:4.1, m4:4.3, awp:3.8, glock:4.6, usp:4.6, deagle:4.4 };          // metros por segundo
 const COICE = { ak:0.016, m4:0.012, awp:0.05, glock:0.01, usp:0.008, deagle:0.04 }; // radianos por tiro
 
 function extras() {
@@ -88,6 +96,14 @@ css.textContent = `
   body.no-mapa #btnPausa, body.no-mapa #btnRankEsq { visibility:hidden; }
   #telaMapas, #telaMapaFim { justify-content:safe center; }
   .modos .modo-card.mapa-card { max-width:230px; }
+  #minhaVida { position:fixed; left:26px; bottom:24px; z-index:20; display:none; pointer-events:none; color:#fff; font-weight:900; text-shadow:0 2px 6px #000; }
+  body.no-mapa.jogando #minhaVida { display:block; }
+  #minhaVida b { font-size:42px; margin-right:10px; }
+  #minhaVida div { display:inline-block; width:220px; height:16px; background:#111; border:2px solid #000; border-radius:4px; }
+  #minhaVida i { display:block; height:100%; border-radius:2px; }
+  #dano { position:fixed; inset:0; z-index:8; pointer-events:none; opacity:0; box-shadow:inset 0 0 140px 50px rgba(200,0,0,.85); }
+  #direcao { position:fixed; left:50%; top:50%; width:0; height:0; z-index:9; pointer-events:none; opacity:0; }
+  #direcao i { position:absolute; left:-45px; top:-150px; width:90px; height:14px; border-top:8px solid #ff3b30; border-radius:50% 50% 0 0; }
 `;
 document.head.appendChild(css);
 
@@ -106,12 +122,19 @@ document.body.appendChild(criar('<div class="tela" id="telaMapaPausa"><h1 class=
 document.body.appendChild(criar('<div class="tela" id="telaMapaFim"><h1 class="titulo">MAPA <span>LIMPO</span></h1><p class="sub" id="mapaResumo"></p>' +
   '<div><button class="btn" id="mapaDenovo">JOGAR DE NOVO</button><button class="btn sec" id="mapaOutro">OUTRO MAPA</button></div></div>'));
 if (window.Municao) $('selArmaMapa').parentNode.after(window.Municao.opcao());
+$('mapaArma').insertAdjacentHTML('beforeend', ' &nbsp; Inimigos: <select class="campo-sel" id="selNivelMapa">' +
+  Object.keys(NIVEL).map(k => '<option value="' + k + '">' + NIVEL[k].nome + '</option>').join('') + '</select>');
+document.body.appendChild(criar('<div id="minhaVida"><b></b><div><i></i></div></div>'));
+document.body.appendChild(criar('<div id="dano"></div>'));
+document.body.appendChild(criar('<div id="direcao"><i></i></div>'));
 
 /* ---------- Cena 3D ---------- */
 let renderer = null, cena, camera, solidos = [], caixas = [], livres = [], bonecos = [], marcas = [];
 let grade, mapa = null, inicioSpawn;
 const pos = new THREE.Vector3(), vel = new THREE.Vector3(), teclas = {};
 let olho = 1.6, coice = 0, ultimoTiro = 0, passoSom = 0;
+let vida = 100, altura = 0, subida = 0, comFaca = false, golpe = 0, ultimaFacada = 0, ultimaTroca = 0, nivelIni = NIVEL.facil;
+let cenaMao = null, cameraMao = null, faca3d = null;
 let abatidos = 0, criadosB = 0, disparos = 0, acertosT = 0, cabecas = 0, tempoJogo = 0, antes = 0, rodada = 0;
 
 const mundoX = c => (c - grade[0].length / 2 + 0.5) * CEL;
@@ -197,6 +220,8 @@ function criarBoneco() {
   const onde = longe[Math.floor(Math.random() * longe.length)] || livres[0];
   const g = new THREE.Group();
   const B = THREE.BoxGeometry;
+  const fogo = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color:0xffd34d }));
+  fogo.position.set(0.16, 1.15, 0.66); fogo.visible = false; g.add(fogo);
   [-0.14, 0.14].forEach(x => peca(g, new B(0.2, 0.85, 0.24), 0x3b4152, x, 0.425, 0, 'perna'));
   peca(g, new B(0.46, 0.24, 0.27), 0x7a2f28, 0, 0.97, 0, 'barriga');
   peca(g, new B(0.56, 0.44, 0.31), colete ? 0x2f3a2a : 0xb03a2e, 0, 1.31, 0, 'peito');
@@ -209,7 +234,7 @@ function criarBoneco() {
   sprite.scale.set(0.72, 0.11, 1); sprite.position.y = 2.1; g.add(sprite);
   g.position.set(mundoX(onde.c), 0, mundoZ(onde.l));
   cena.add(g);
-  const b = { g:g, tela:tela, sprite:sprite, vida:100, caminho:[], espera:0.4 + Math.random(), cel:onde, morto:0 };
+  const b = { g:g, tela:tela, sprite:sprite, vida:100, caminho:[], espera:0.4 + Math.random(), cel:onde, morto:0, fogo:fogo, visto:0, prox:0, clarao:0 };
   barraVida(b); bonecos.push(b); criadosB++;
 }
 
@@ -241,6 +266,18 @@ function moverBonecos(dt) {
       return;
     }
     const g = b.g.position;
+    if (b.clarao > 0) { b.clarao -= dt; if (b.clarao <= 0) b.fogo.visible = false; }
+    if (!rodando) return;
+    if (meVe(b)) {                        // viu você: para, vira e atira
+      b.g.rotation.y = Math.atan2(pos.x - g.x, pos.z - g.z);
+      b.visto += dt;
+      if (b.visto >= nivelIni.reacao) {
+        b.prox -= dt;
+        if (b.prox <= 0) { b.prox = nivelIni.cad * (0.8 + Math.random() * 0.5); atiraEmMim(b); }
+      }
+      return;
+    }
+    b.visto = 0; b.prox = 0;
     if (b.caminho.length) {
       const p = b.caminho[0], dx = mundoX(p.c) - g.x, dz = mundoZ(p.l) - g.z, d = Math.hypot(dx, dz);
       const anda = 2.4 * dt;
@@ -260,16 +297,136 @@ function moverBonecos(dt) {
   if (vivos < 3 && criadosB < META_BONECOS) criarBoneco();
 }
 
-/* ---------- Andar ---------- */
-function bate(x, z) {
-  const r = 0.35;
-  return caixas.some(c => x + r > c.x0 && x - r < c.x1 && z + r > c.z0 && z - r < c.z1);
+/* ---------- Inimigos atirando e sua vida ---------- */
+const visao = new THREE.Raycaster();
+function meVe(b) {
+  if (tempoJogo < 2) return false;                       // um respiro no começo
+  const de = new THREE.Vector3(b.g.position.x, 1.6, b.g.position.z);
+  const ate = new THREE.Vector3(pos.x, altura + olho - 0.05, pos.z);
+  const dir = ate.sub(de), dist = dir.length();
+  if (dist > 30) return false;
+  visao.set(de, dir.normalize()); visao.far = dist;
+  return visao.intersectObjects(solidos, false).length === 0;
+}
+function somInimigo(dist) {
+  if (!cfg.som || cfg.vol <= 0) return;
+  try {
+    const c = pegarCtx(), t = c.currentTime;
+    const buf = c.createBuffer(1, Math.floor(c.sampleRate * 0.22), c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    const n = c.createBufferSource(); n.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.max(700, 4000 - dist * 120);
+    const g = c.createGain(); g.gain.value = Math.pow(cfg.vol / 100, 1.5) * Math.max(0.15, 0.7 - dist / 45);
+    n.connect(f); f.connect(g); g.connect(c.destination); n.start(t);
+  } catch (e) {}
+}
+function mostrarVida() {
+  const v = $('minhaVida');
+  v.querySelector('b').textContent = '✚ ' + vida;
+  v.querySelector('i').style.width = vida + '%';
+  v.querySelector('i').style.background = vida > 60 ? '#2ecc71' : vida > 30 ? '#f0c40a' : '#e74c3c';
+}
+function piscar(el, forca) { el.animate([{ opacity:forca }, { opacity:0 }], { duration:500 }); }
+function atiraEmMim(b) {
+  const dx = b.g.position.x - pos.x, dz = b.g.position.z - pos.z, dist = Math.hypot(dx, dz);
+  b.fogo.visible = true; b.clarao = 0.06;
+  somInimigo(dist);
+  let chance = nivelIni.chance * Math.max(0.35, Math.min(1, 1.2 - dist / 35));
+  if (Math.hypot(vel.x, vel.z) > 2.5 || altura > 0.1) chance *= 0.6;      // mexendo você é mais difícil de acertar
+  if (Math.random() > chance) return;
+  vida = Math.max(0, vida - nivelIni.dano);
+  mostrarVida();
+  $('direcao').style.transform = 'rotate(' + (Math.atan2(dx, -dz) - yaw) + 'rad)';
+  piscar($('direcao'), 1); piscar($('dano'), 0.8);
+  if (vida <= 0) fim(true);
+}
+
+/* ---------- Faca ---------- */
+function montarFaca() {
+  cenaMao = new THREE.Scene();
+  cameraMao = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
+  cenaMao.add(new THREE.HemisphereLight(0xffffff, 0x554433, 2));
+  const sol = new THREE.DirectionalLight(0xffffff, 1.4); sol.position.set(-1, 2, 1); cenaMao.add(sol);
+  faca3d = new THREE.Group();
+  const lamina = new THREE.Shape();
+  [[0, -0.022], [0.19, -0.022], [0.27, 0.012], [0.2, 0.028], [0.11, 0.02], [0, 0.022]]
+    .forEach((p, i) => lamina[i ? 'lineTo' : 'moveTo'](p[0], p[1]));
+  const metal = new THREE.MeshStandardMaterial({ color:0xc7ccd4, metalness:0.5, roughness:0.35 });
+  const l = new THREE.Mesh(new THREE.ExtrudeGeometry(lamina, { depth:0.008, bevelEnabled:false }), metal);
+  faca3d.add(l);
+  const cor = c => new THREE.MeshLambertMaterial({ color:c });
+  const caixa = (w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cor(c)); m.position.set(x, y, z); faca3d.add(m); };
+  caixa(0.018, 0.075, 0.03, 0x2a2d33, -0.008, 0, 0.004);        // guarda
+  caixa(0.13, 0.038, 0.03, 0x1b1d21, -0.08, 0, 0.004);          // cabo
+  caixa(0.085, 0.07, 0.066, 0x2f333a, -0.085, -0.006, 0.004);   // luva
+  caixa(0.22, 0.075, 0.075, 0x4b5a3b, -0.235, -0.03, 0.02);     // manga
+  cenaMao.add(faca3d);
+}
+function desenharFaca(dt) {
+  if (!cenaMao) montarFaca();
+  golpe = Math.max(0, golpe - dt * 3.5);
+  const s = Math.sin(golpe * Math.PI), balanca = Math.sin(tempoJogo * 9) * Math.min(1, Math.hypot(vel.x, vel.z) / 4) * 0.012;
+  faca3d.position.set(0.2 - s * 0.24, -0.17 + balanca + s * 0.06, -0.5 - s * 0.08);
+  faca3d.rotation.set(0.25, 0.5 + s * 0.9, 0.85 + s * 0.6);
+  cameraMao.aspect = camera.aspect; cameraMao.updateProjectionMatrix();
+  renderer.autoClear = false; renderer.clearDepth();
+  renderer.render(cenaMao, cameraMao);
+  renderer.autoClear = true;
+}
+function aplicarArma() {
+  window.comFaca = comFaca;
+  arma.style.display = (rodando && !pausado && !comFaca && cfg.arma) ? 'block' : 'none';
+}
+function trocar(faca) {
+  if (faca === comFaca) return;
+  comFaca = faca; ultimaTroca = performance.now();
+  if (zoom > 1) { zoom = 1; atualizarLuneta(); }
+  aplicarArma();
+  if (window.Municao) window.Municao.cancelar();
+}
+function facada(forte) {
+  const agora = performance.now();
+  if (agora - ultimaFacada < (forte ? 900 : 450)) return;
+  ultimaFacada = agora; golpe = 1;
+  camera.updateMatrixWorld(); cena.updateMatrixWorld();
+  raio.set(camera.position, new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)); raio.far = 2.1;
+  const alvos = solidos.slice();
+  bonecos.forEach(b => { if (!b.morto) b.g.children.forEach(m => { if (m.userData.zona) alvos.push(m); }); });
+  const hit = raio.intersectObjects(alvos, false)[0];
+  raio.far = Infinity;
+  if (!hit || !hit.object.userData.zona) return;
+  const b = bonecos.find(x => x.g === hit.object.parent), colete = extras().colete;
+  const costas = Math.sin(b.g.rotation.y) * (pos.x - b.g.position.x) + Math.cos(b.g.rotation.y) * (pos.z - b.g.position.z) < 0;
+  ferirBoneco(b, costas ? 180 : forte ? (colete ? 55 : 65) : (colete ? 34 : 40), hit.object.userData.zona === 'cabeca' ? 'cabeca' : 'peito');
+}
+function ferirBoneco(b, dano, zona) {
+  b.vida = Math.max(0, b.vida - dano); barraVida(b);
+  const cx = innerWidth / 2, cy = innerHeight / 2;
+  if (b.vida > 0) { texto(cx + 24, cy - 40, '-' + dano, true); return; }
+  b.morto = 0.001; b.sprite.visible = false; b.fogo.visible = false; abatidos++;
+  if (zona === 'cabeca') cabecas++;
+  const cura = Math.min(CURA, 100 - vida);
+  vida += cura; mostrarVida();
+  texto(cx + 24, cy - 40, (zona === 'cabeca' ? 'NA CABEÇA!' : 'ABATIDO') + (cura ? ' +' + cura + ' ✚' : ''));
+  placar();
+  if (abatidos >= META_BONECOS) fim(false);
+}
+
+/* ---------- Andar e pular ---------- */
+const sobre = (c, x, z) => x + 0.35 > c.x0 && x - 0.35 < c.x1 && z + 0.35 > c.z0 && z - 0.35 < c.z1;
+function bate(x, z) { return caixas.some(c => altura < c.alt - 0.05 && sobre(c, x, z)); }
+function pular(dt) {
+  const piso = caixas.reduce((h, c) => (c.alt <= altura + 0.05 && c.alt > h && sobre(c, pos.x, pos.z)) ? c.alt : h, 0);
+  if (teclas.Space && altura <= piso + 0.001 && subida === 0) subida = 5.8;
+  subida -= 14 * dt;
+  altura += subida * dt;
+  if (altura <= piso) { altura = piso; subida = 0; }
 }
 function andar(dt) {
   const frente = (teclas.KeyW ? 1 : 0) - (teclas.KeyS ? 1 : 0);
   const lado = (teclas.KeyD ? 1 : 0) - (teclas.KeyA ? 1 : 0);
   const agachado = !!teclas.KeyC, devagar = !!(teclas.ShiftLeft || teclas.ShiftRight);
-  let v = (PASSO[armaId] || 4.2) * (agachado ? 0.34 : devagar ? 0.52 : 1) * (zoom > 1 ? 0.5 : 1);
+  let v = (PASSO[comFaca ? 'faca' : armaId] || 4.2) * (agachado ? 0.34 : devagar ? 0.52 : 1) * (zoom > 1 ? 0.5 : 1);
   const n = Math.hypot(frente, lado) || 1;
   const alvoX = (Math.sin(yaw) * frente + Math.cos(yaw) * lado) / n * v;
   const alvoZ = (-Math.cos(yaw) * frente + Math.sin(yaw) * lado) / n * v;
@@ -278,8 +435,9 @@ function andar(dt) {
   if (!bate(pos.x + vel.x * dt, pos.z)) pos.x += vel.x * dt; else vel.x = 0;
   if (!bate(pos.x, pos.z + vel.z * dt)) pos.z += vel.z * dt; else vel.z = 0;
   olho += ((agachado ? 1.05 : 1.6) - olho) * k;
+  pular(dt);
   const rapidez = Math.hypot(vel.x, vel.z);
-  if (rapidez > 3) { passoSom += rapidez * dt; if (passoSom > 1.9) { passoSom = 0; somPasso(); } }
+  if (rapidez > 3 && subida === 0) { passoSom += rapidez * dt; if (passoSom > 1.9) { passoSom = 0; somPasso(); } }
 }
 function somPasso() {
   if (!cfg.som || cfg.vol <= 0) return;
@@ -298,6 +456,7 @@ function tiro() {
   const rapidez = Math.hypot(vel.x, vel.z) / (PASSO[armaId] || 4.2);
   let espalha = 0.002 + Math.max(0, rapidez - 0.34) * (armaId === 'awp' ? 0.12 : 0.065);
   if (teclas.KeyC) espalha *= 0.6;
+  if (subida !== 0) espalha += 0.09;                             // atirar pulando erra muito
   if (armaId === 'awp' && zoom === 1) espalha += 0.06;           // AWP sem luneta não é precisa
   const ang = Math.random() * Math.PI * 2, r = Math.random() * espalha;
   camera.updateMatrixWorld();
@@ -322,17 +481,8 @@ function tiro() {
   const d = DANO[armaId] || DANO.ak, colete = extras().colete;
   const dano = zona === 'cabeca' ? (colete ? d.cabCom : d.cabSem) : zona === 'perna' ? Math.floor(d.sem * 0.75)
     : zona === 'barriga' ? Math.floor((colete ? d.com : d.sem) * 1.25) : (colete ? d.com : d.sem);
-  acertosT++;
-  b.vida = Math.max(0, b.vida - dano); barraVida(b);
-  const cx = innerWidth / 2, cy = innerHeight / 2;
-  if (b.vida > 0) { texto(cx + 24, cy - 40, '-' + dano, true); placar(); }
-  else {
-    b.morto = 0.001; b.sprite.visible = false; abatidos++;
-    if (zona === 'cabeca') cabecas++;
-    texto(cx + 24, cy - 40, zona === 'cabeca' ? 'NA CABEÇA!' : 'ABATIDO');
-    placar();
-    if (abatidos >= META_BONECOS) fim();
-  }
+  acertosT++; placar();
+  ferirBoneco(b, dano, zona);
 }
 
 function placar() {
@@ -346,8 +496,9 @@ function placar() {
 function ligarTela() {
   mostrar(null); ligarCS(true);
   renderer.domElement.style.display = 'block';
-  document.body.classList.add('no-mapa');
-  $('dica').textContent = 'WASD anda · Shift devagar · C agacha · R recarrega · pare antes de atirar · Esc pausa';
+  document.body.classList.add('no-mapa', 'jogando');
+  aplicarArma(); mostrarVida();
+  $('dica').textContent = 'WASD anda · Espaço pula · 3 ou scroll: faca · 1: arma · R recarrega · Esc pausa';
   mira.style.left = '50%'; mira.style.top = '50%';
   mx = innerWidth / 2; my = innerHeight / 2;
   prenderMouse();
@@ -360,6 +511,8 @@ function comecar(m) {
   idPartida++; rodando = true; pausado = false;
   pos.set(inicioSpawn.x, 0, inicioSpawn.z); vel.set(0, 0, 0);
   yaw = 0; pitch = 0; zoom = 1; coice = 0; olho = 1.6;
+  vida = 100; altura = 0; subida = 0; golpe = 0; comFaca = false; window.comFaca = false;
+  nivelIni = NIVEL[$('selNivelMapa').value] || NIVEL.facil;
   abatidos = criadosB = disparos = acertosT = cabecas = 0; tempoJogo = 0;
   Object.keys(teclas).forEach(k => delete teclas[k]);
   if (window.Municao) window.Municao.resetar();
@@ -377,31 +530,34 @@ function comecar(m) {
       andar(dt); moverBonecos(dt);
       if (performance.now() - ultimoTiro > 160) coice -= coice * Math.min(1, dt * 8);
     }
-    desenhar();
+    desenhar(dt);
     if (rodando) requestAnimationFrame(quadro);
   });
 }
 
-function desenhar() {
+function desenhar(dt) {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   // 90 graus na horizontal, como no CS; a luneta aproxima
   camera.fov = 2 * Math.atan(1 / camera.aspect / (zoom === 1 ? 1 : zoom * 1.2)) * 180 / Math.PI;
   camera.updateProjectionMatrix();
-  camera.position.set(pos.x, olho, pos.z);
+  camera.position.set(pos.x, altura + olho, pos.z);
   camera.rotation.set(pitch + coice, -yaw, 0);
   renderer.render(cena, camera);
+  if (comFaca) desenharFaca(dt);
 }
 
 function esconder() {
   if (renderer) renderer.domElement.style.display = 'none';
-  document.body.classList.remove('no-mapa');
+  document.body.classList.remove('no-mapa', 'jogando');
+  comFaca = false; window.comFaca = false;
 }
 
 function pausarMapa() {
   if (!rodando || pausado) return;
   pausado = true;
+  document.body.classList.remove('jogando');
   Object.keys(teclas).forEach(k => delete teclas[k]);
   if (document.pointerLockElement) document.exitPointerLock();
   ligarCS(false);
@@ -417,17 +573,20 @@ function sairDoMapa(tela) {
   mostrar(tela);
 }
 
-function fim() {
+function fim(morreu) {
   rodando = false; zoom = 1; atualizarLuneta();
+  document.body.classList.remove('jogando');
+  comFaca = false; window.comFaca = false;
   if (document.pointerLockElement) document.exitPointerLock();
   ligarCS(false);
   let melhores = {};
   try { melhores = JSON.parse(localStorage.getItem('cs-mapas') || '{}'); } catch (e) {}
   const t = Math.round(tempoJogo * 10) / 10;
-  const recorde = !melhores[mapa.id] || t < melhores[mapa.id];
+  const recorde = !morreu && (!melhores[mapa.id] || t < melhores[mapa.id]);
   if (recorde) { melhores[mapa.id] = t; try { localStorage.setItem('cs-mapas', JSON.stringify(melhores)); } catch (e) {} }
-  $('mapaResumo').innerHTML = mapa.nome + '<br>Tempo: <b>' + t + ' s</b>' + (recorde ? ' · novo recorde!' : ' · recorde: ' + melhores[mapa.id] + ' s') +
+  $('mapaResumo').innerHTML = mapa.nome + '<br>Tempo: <b>' + t + ' s</b>' + (recorde ? ' · novo recorde!' : melhores[mapa.id] ? ' · recorde: ' + melhores[mapa.id] + ' s' : '') +
     '<br>Precisão: <b>' + Math.round(acertosT / Math.max(1, disparos) * 100) + '%</b> · Na cabeça: <b>' + cabecas + '</b> de ' + abatidos;
+  document.querySelector('#telaMapaFim h1').innerHTML = morreu ? 'VOCÊ <span>MORREU</span>' : 'MAPA <span>LIMPO</span>';
   mostrar('telaMapaFim');
 }
 
@@ -460,10 +619,18 @@ document.addEventListener('pointerlockchange', function () {
 addEventListener('keydown', function (e) {
   if (modo !== 'mapa' || !rodando || pausado) return;
   teclas[e.code] = true;
+  if (e.code === 'Digit3') trocar(true);
+  if (e.code === 'Digit1') trocar(false);
   if (e.code === 'Escape') pausarMapa(); else if (/^(Key|Space)/.test(e.code)) e.preventDefault();
 });
 addEventListener('keyup', function (e) { delete teclas[e.code]; });
 addEventListener('blur', function () { if (modo === 'mapa') pausarMapa(); });
+
+addEventListener('wheel', function (e) {
+  if (modo !== 'mapa' || !rodando || pausado) return;
+  e.preventDefault();
+  if (performance.now() - ultimaTroca > 250) trocar(!comFaca);
+}, { passive:false });
 
 document.addEventListener('mousemove', function (e) {
   if (modo !== 'mapa') return;
@@ -478,8 +645,9 @@ document.addEventListener('mousemove', function (e) {
 document.addEventListener('mousedown', function (e) {
   if (modo !== 'mapa' || !rodando || pausado || !cliqueNoJogo(e)) return;
   if (document.pointerLockElement !== jogo) { prenderMouse(); return; }
+  if (comFaca) { if (e.button === 0 || e.button === 2) facada(e.button === 2); return; }
   if (e.button === 2 && armaAtual().luneta) { zoom = zoom === 1 ? 2 : zoom === 2 ? 4 : 1; atualizarLuneta(); }
   if (e.button === 0) { ultimoTiro = performance.now(); tiro(); }
 });
 
-window.Mapas = { lista:MAPAS, comecar:comecar, estado:() => ({ pos:pos, bonecos:bonecos, abatidos:abatidos, disparos:disparos }) };
+window.Mapas = { lista:MAPAS, comecar:comecar, estado:() => ({ pos:pos, bonecos:bonecos, abatidos:abatidos, disparos:disparos, vida:vida, altura:altura, faca:comFaca }) };

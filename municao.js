@@ -37,6 +37,7 @@
   document.body.appendChild(hud);
 
   function desenhar() {
+    if (window.comFaca) { hud.innerHTML = '<b>FACA</b><small>1 = ARMA</small>'; hud.classList.remove('pouca'); return; }
     hud.innerHTML = '<b>' + balas + '</b><span>/ ' + (doCS ? pentes * dados().pente : '∞') + '</span><small>' +
       (recarga > 0 ? 'RECARREGANDO…' : balas === 0 && doCS && pentes === 0 ? 'SEM MUNIÇÃO' : 'R = RECARREGAR') + '</small>';
     hud.classList.toggle('pouca', balas <= Math.ceil(dados().pente * 0.2));
@@ -63,7 +64,7 @@
   }
 
   function recarregar() {
-    if (!rodando || pausado || recarga > 0 || balas >= dados().pente || (doCS && pentes === 0)) return;
+    if (window.comFaca || !rodando || pausado || recarga > 0 || balas >= dados().pente || (doCS && pentes === 0)) return;
     recarga = dados().tempo;
     if (zoom > 1) { zoom = 1; atualizarLuneta(); }
     document.body.classList.add('recarregando');
@@ -91,7 +92,7 @@
 
   // trava o tiro sem bala ou durante a recarga (vale também para a rajada automática)
   addEventListener('mousedown', function (e) {
-    if (e.button !== 0 || !rodando || pausado || !cliqueNoJogo(e)) return;
+    if (window.comFaca || e.button !== 0 || !rodando || pausado || !cliqueNoJogo(e)) return;
     if (recarga > 0 || balas <= 0) {
       e.stopImmediatePropagation(); e.preventDefault();
       if (recarga <= 0 && e.isTrusted) { clique(3200, 0, 0.8); recarregar(); }
@@ -134,7 +135,9 @@
     return d;
   }
   $('btnComecar').parentNode.before(opcao());
-  window.Municao = { resetar:resetar, opcao:opcao };
+  // trocar de arma interrompe a recarga, como no CS
+  function cancelar() { recarga = 0; document.body.classList.remove('recarregando'); desenhar(); }
+  window.Municao = { resetar:resetar, opcao:opcao, cancelar:cancelar };
 
   /* ---------- AWP na Mira Livre: mostra a mira, porque ali não tem luneta ---------- */
   const lunetaBase = atualizarLuneta;
