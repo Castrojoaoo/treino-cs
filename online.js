@@ -5,6 +5,10 @@
    ===================================================== */
 (function () {
   const PREFIXO = 'treinomira-cs-';
+  const VAGAS = 8;                            // quantas salas abertas podem existir ao mesmo tempo
+  const SITE = Array.from(location.host + location.pathname.replace(/[^/]*$/, '')).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+  const idDaSala = c => /^SALA[1-8]$/.test(c) ? PREFIXO + SITE + '-' + c : PREFIXO + c;
+  let olheiro = null, buscando = false;       // usados para listar as salas
   const CORES = [0x2f6fd6, 0xe07b1a], NOMES_TIME = ['AZUL', 'LARANJA'], CSS_TIME = ['#5aa0ff', '#ffa040'];
   const CURA = 15;
 
@@ -38,21 +42,25 @@
     #onTab { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:30; display:none; pointer-events:none; }
     #onMorte { position:fixed; left:0; right:0; top:58%; z-index:25; display:none; pointer-events:none; text-align:center; color:#fff; font-weight:900; font-size:30px; text-shadow:0 2px 8px #000; }
     #onMorte small { display:block; font-size:15px; font-weight:600; margin-top:6px; }
+    .on-sala { display:flex; justify-content:space-between; align-items:center; gap:10px; background:#161d27; border:1px solid #2a3547; border-radius:8px; padding:8px 12px; margin-bottom:6px; text-align:left; }
+    .on-sala small { display:block; color:#8b98a8; }
+    .on-vazio { color:#8b98a8; font-size:13px; text-align:center; padding:6px; }
     body.online.no-mapa #onPlacar, body.online.no-mapa #onFeed { display:block; }
   `;
   document.head.appendChild(css);
   function criar(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
   const opcoes = (lista, sel) => lista.map(o => '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>').join('');
 
-  const card = criar('<div class="modo-card" id="modoOnline"><div class="modo-icone">🌐</div><h3>ONLINE</h3><p>Mata-mata 1x1, 2x2 ou 3x3 contra os seus amigos.</p></div>');
+  const card = criar('<div class="modo-card" id="modoOnline"><div class="modo-icone">🌐</div><h3>MULTIJOGADOR</h3><p>Mata-mata 1x1, 2x2 ou 3x3 contra os seus amigos.</p></div>');
   document.querySelector('#telaModo .modos').appendChild(card);
   [
-    '<div class="tela" id="telaOnline"><h1 class="titulo pequeno">JOGAR <span>ONLINE</span></h1>' +
+    '<div class="tela" id="telaOnline"><h1 class="titulo pequeno"><span>MULTIJOGADOR</span></h1>' +
       '<div class="on-linha">Seu nome: <input class="campo" id="onNome" maxlength="16" style="width:220px;margin:0"></div>' +
+      '<div class="on-caixa"><h4>SALAS DISPONÍVEIS</h4><div id="onLista"></div><div class="on-linha"><button class="btn sec peq" id="onAtualizar">↻ Atualizar lista</button></div></div>' +
       '<div class="on-caixa"><h4>CRIAR SALA</h4><div class="on-linha">Modo <select class="campo-sel" id="onModo">' + opcoes([[1, '1 x 1'], [2, '2 x 2'], [3, '3 x 3']], 1) + '</select>' +
       'Vence com <select class="campo-sel" id="onLimite">' + opcoes([[5, '5 abates'], [10, '10 abates'], [20, '20 abates'], [30, '30 abates'], [50, '50 abates']], 10) + '</select>' +
-      'Mapa <select class="campo-sel" id="onMapa"></select></div><button class="btn" id="onCriar">CRIAR SALA</button></div>' +
-      '<div class="on-caixa"><h4>ENTRAR NA SALA DE UM AMIGO</h4><div class="on-linha"><input class="campo" id="onEntrada" maxlength="5" placeholder="CÓDIGO" style="width:140px;margin:0;text-transform:uppercase"><button class="btn" id="onEntrar">ENTRAR</button></div></div>' +
+      'Mapa <select class="campo-sel" id="onMapa"></select></div><div class="on-linha"><label><input type="checkbox" id="onPublica" checked> Mostrar na lista de salas</label></div><button class="btn" id="onCriar">CRIAR SALA</button></div>' +
+      '<div class="on-caixa"><h4>ENTRAR PELO CÓDIGO</h4><div class="on-linha"><input class="campo" id="onEntrada" maxlength="5" placeholder="CÓDIGO" style="width:140px;margin:0;text-transform:uppercase"><button class="btn" id="onEntrar">ENTRAR</button></div></div>' +
       '<div class="on-erro" id="onErro"></div><button class="btn sec peq" id="onVoltar">← Voltar</button></div>',
     '<div class="tela" id="telaSala"><h1 class="titulo pequeno">SALA DE <span>ESPERA</span></h1><p class="sub">Passe este código para os amigos</p><div id="onCodigo"></div><p class="sub" id="onRegra"></p>' +
       '<div class="on-times" id="onTimes"></div><div class="on-linha">Arma <select class="campo-sel" id="onArma"></select><button class="btn sec peq" id="onTrocarTime">⇄ Trocar de time</button></div>' +
@@ -79,7 +87,8 @@
       p.on('error', function (e) {
         clearTimeout(prazo);
         if (e.type === 'peer-unavailable') return desconectar('Sala não encontrada. Confira o código.');
-        falha(new Error('Erro de conexão (' + e.type + ').'));
+        if (e.type === 'unavailable-id') p.destroy();
+        falha(Object.assign(new Error('Erro de conexão (' + e.type + ').'), { tipo:e.type }));
       });
     });
   }
@@ -91,9 +100,18 @@
     erro(''); ocupado(true);
     try {
       await carregarPeer();
-      const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      codigo = Array.from({ length:5 }, () => letras[Math.floor(Math.random() * letras.length)]).join('');
-      peer = await abrirPeer(PREFIXO + codigo);
+      if ($('onPublica').checked) {                 // sala aberta: pega a primeira vaga livre
+        for (let n = 1; n <= VAGAS && !peer; n++) {
+          codigo = 'SALA' + n;
+          try { peer = await abrirPeer(idDaSala(codigo)); }
+          catch (e) { if (e.tipo !== 'unavailable-id') throw e; }
+        }
+        if (!peer) throw new Error('Todas as salas da lista estão ocupadas. Desmarque "Mostrar na lista" e passe o código.');
+      } else {
+        const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        codigo = Array.from({ length:5 }, () => letras[Math.floor(Math.random() * letras.length)]).join('');
+        peer = await abrirPeer(idDaSala(codigo));
+      }
       souHost = true; meuId = 'h';
       H = { cfg:{ tam:Number($('onModo').value), limite:Number($('onLimite').value), mapa:Number($('onMapa').value) }, jogadores:{}, pts:[0, 0], jogando:false };
       novoJogador('h', meuNome());
@@ -111,7 +129,7 @@
       await carregarPeer();
       peer = await abrirPeer();
       souHost = false; codigo = c;
-      hostConn = peer.connect(PREFIXO + c, { reliable:true });
+      hostConn = peer.connect(idDaSala(c), { reliable:true });
       const prazo = setTimeout(() => { if (!sala) desconectar('Não consegui entrar. Confira o código e tente de novo.'); }, 15000);
       hostConn.on('open', () => hostConn.send({ t:'entrar', nome:meuNome() }));
       hostConn.on('data', m => { clearTimeout(prazo); clienteRecebe(m); });
@@ -137,6 +155,59 @@
   }
   addEventListener('beforeunload', () => { if (peer) sairVontade(); });
 
+  /* ---------- Lista de salas abertas ---------- */
+  const naTelaOnline = () => $('telaOnline').classList.contains('ativa');
+  function abrirOlheiro() {
+    return new Promise(function (ok, falha) {
+      const p = new window.Peer(window.PEER_OPCOES);
+      const prazo = setTimeout(() => { p.destroy(); falha(new Error('sem conexão')); }, 10000);
+      p.on('open', () => { clearTimeout(prazo); ok(p); });
+      p.on('error', e => { if (e.type !== 'peer-unavailable') { clearTimeout(prazo); falha(e); } });   // vaga sem sala é normal
+    });
+  }
+  function perguntar(n) {
+    return new Promise(function (ok) {
+      const codigoSala = 'SALA' + n, c = olheiro.connect(idDaSala(codigoSala), { reliable:true });
+      const prazo = setTimeout(() => { c.close(); ok(null); }, 4500);
+      c.on('open', () => c.send({ t:'info' }));
+      c.on('data', function (m) {
+        if (!m || m.t !== 'info') return;
+        clearTimeout(prazo); ok(Object.assign({ codigo:codigoSala }, m));
+        setTimeout(() => c.close(), 100);
+      });
+    });
+  }
+  function mostrarLista(salas) {
+    const lista = $('onLista');
+    lista.innerHTML = salas.length ? '' : '<div class="on-vazio">Nenhuma sala aberta agora. Crie a sua!</div>';
+    salas.forEach(function (s) {
+      const tam = Number(s.cfg.tam), cheia = s.n >= tam * 2, mapa = window.Mapas.lista[s.cfg.mapa];
+      const linha = criar('<div class="on-sala"><div><b>Sala de ' + esc(s.nome) + '</b><small>' + tam + ' x ' + tam + ' · ' + (mapa ? mapa.nome : '') +
+        ' · até ' + Number(s.cfg.limite) + ' abates · ' + Number(s.n) + '/' + tam * 2 + ' jogadores' + (s.jogando ? ' · em andamento' : '') + '</small></div></div>');
+      const b = document.createElement('button');
+      b.className = 'btn peq'; b.textContent = cheia ? 'CHEIA' : 'ENTRAR'; b.disabled = cheia;
+      b.onclick = function () { if (peer) return; $('onEntrada').value = s.codigo; entrarSala(); };
+      linha.appendChild(b); lista.appendChild(linha);
+    });
+  }
+  async function listarSalas() {
+    if (buscando || peer || !naTelaOnline()) return;
+    buscando = true;
+    try {
+      await carregarPeer();
+      if (!olheiro || olheiro.destroyed || olheiro.disconnected) { if (olheiro) olheiro.destroy(); olheiro = await abrirOlheiro(); }
+      const salas = await Promise.all(Array.from({ length:VAGAS }, (x, i) => perguntar(i + 1)));
+      mostrarLista(salas.filter(Boolean));
+    } catch (e) {
+      $('onLista').innerHTML = '<div class="on-vazio">Não consegui buscar as salas. Veja sua internet e clique em Atualizar.</div>';
+    }
+    buscando = false;
+  }
+  setInterval(function () {
+    if (naTelaOnline()) { if (!document.hidden) listarSalas(); }
+    else if (olheiro && !buscando) { olheiro.destroy(); olheiro = null; }
+  }, 6000);
+
   /* ---------- Host: quem manda nas regras ---------- */
   function novoJogador(id, nome) {
     const n = [0, 1].map(t => Object.values(H.jogadores).filter(j => j.time === t).length);
@@ -147,6 +218,10 @@
     const id = 'j' + (proximoId++);
     conn.on('data', function (m) {
       if (!H || !m || typeof m !== 'object') return;
+      if (m.t === 'info') {                         // alguém olhando a lista de salas
+        conn.send({ t:'info', nome:H.jogadores.h.nome, cfg:H.cfg, n:Object.keys(H.jogadores).length, jogando:H.jogando });
+        return;
+      }
       if (m.t === 'entrar') {
         if (H.jogadores[id]) return;
         if (Object.keys(H.jogadores).length >= H.cfg.tam * 2) { conn.send({ t:'erro', msg:'A sala está cheia.' }); return; }
@@ -395,7 +470,10 @@
     $('onArma').innerHTML = opcoes(ARMAS.map(a => [a.id, a.nome]), armaId);
     if (!$('onNome').value) $('onNome').value = (($('usuarioNome') && $('usuarioNome').textContent) || '').trim().slice(0, 16);
     erro(''); ocupado(false); mostrar('telaOnline');
+    $('onLista').innerHTML = '<div class="on-vazio">Procurando salas…</div>';
+    listarSalas();
   };
+  $('onAtualizar').onclick = function () { $('onLista').innerHTML = '<div class="on-vazio">Procurando salas…</div>'; listarSalas(); };
   $('onVoltar').onclick = function () { desligar(); mostrar('telaModo'); };
   $('onCriar').onclick = criarSala;
   $('onEntrar').onclick = entrarSala;
