@@ -37,7 +37,7 @@
   document.body.appendChild(hud);
 
   function desenhar() {
-    if (window.comFaca) { hud.innerHTML = '<b>FACA</b><small>1 = ARMA</small>'; hud.classList.remove('pouca'); return; }
+    if (window.comFaca) { hud.innerHTML = '<b>FACA</b><small>Q = ARMA</small>'; hud.classList.remove('pouca'); return; }
     hud.innerHTML = '<b>' + balas + '</b><span>/ ' + (doCS ? pentes * dados().pente : '∞') + '</span><small>' +
       (recarga > 0 ? 'RECARREGANDO…' : balas === 0 && doCS && pentes === 0 ? 'SEM MUNIÇÃO' : 'R = RECARREGAR') + '</small>';
     hud.classList.toggle('pouca', balas <= Math.ceil(dados().pente * 0.2));

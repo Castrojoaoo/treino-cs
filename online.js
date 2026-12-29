@@ -9,7 +9,14 @@
   const SITE = Array.from(location.host + location.pathname.replace(/[^/]*$/, '')).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
   const idDaSala = c => /^SALA[1-8]$/.test(c) ? PREFIXO + SITE + '-' + c : PREFIXO + c;
   let olheiro = null, buscando = false;       // usados para listar as salas
-  const CORES = [0x2f6fd6, 0xe07b1a], NOMES_TIME = ['AZUL', 'LARANJA'], CSS_TIME = ['#5aa0ff', '#ffa040'];
+  const CORES = [0x2f6fd6, 0xe07b1a, 0x27a85a, 0x8e44ad, 0xd63384, 0xd4ac0d];
+  const NOMES_TIME = ['AZUL', 'LARANJA', 'VERDE', 'ROXO', 'ROSA', 'AMARELO'];
+  const CSS_TIME = ['#5aa0ff', '#ffa040', '#4cd787', '#c07ae0', '#ff6fae', '#f7d038'];
+  const ARMAS_REDE = ['glock', 'usp', 'deagle', 'ak', 'm4', 'awp', 'faca'];
+  // tam = 0 quer dizer "cada um por si": até 6 jogadores, todos contra todos
+  const lotacao = c => Number(c.tam) * 2 || 6;
+  const nomeModo = c => Number(c.tam) ? c.tam + ' x ' + c.tam : 'Cada um por si';
+  const solo = () => !!sala && !Number(sala.cfg.tam);
   const CURA = 15;
 
   let peer = null, souHost = false, hostConn = null, meuId = '', codigo = '';
@@ -51,13 +58,13 @@
   function criar(html) { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstChild; }
   const opcoes = (lista, sel) => lista.map(o => '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>').join('');
 
-  const card = criar('<div class="modo-card" id="modoOnline"><div class="modo-icone">🌐</div><h3>MULTIJOGADOR</h3><p>Mata-mata 1x1, 2x2 ou 3x3 contra os seus amigos.</p></div>');
+  const card = criar('<div class="modo-card" id="modoOnline"><div class="modo-icone">🌐</div><h3>MULTIJOGADOR</h3><p>Mata-mata 1x1, 2x2, 3x3 ou cada um por si.</p></div>');
   document.querySelector('#telaModo .modos').appendChild(card);
   [
     '<div class="tela" id="telaOnline"><h1 class="titulo pequeno"><span>MULTIJOGADOR</span></h1>' +
       '<div class="on-linha">Seu nome: <input class="campo" id="onNome" maxlength="16" style="width:220px;margin:0"></div>' +
       '<div class="on-caixa"><h4>SALAS DISPONÍVEIS</h4><div id="onLista"></div><div class="on-linha"><button class="btn sec peq" id="onAtualizar">↻ Atualizar lista</button></div></div>' +
-      '<div class="on-caixa"><h4>CRIAR SALA</h4><div class="on-linha">Modo <select class="campo-sel" id="onModo">' + opcoes([[1, '1 x 1'], [2, '2 x 2'], [3, '3 x 3']], 1) + '</select>' +
+      '<div class="on-caixa"><h4>CRIAR SALA</h4><div class="on-linha">Modo <select class="campo-sel" id="onModo">' + opcoes([[1, '1 x 1'], [2, '2 x 2'], [3, '3 x 3'], [0, 'Cada um por si (até 6)']], 1) + '</select>' +
       'Vence com <select class="campo-sel" id="onLimite">' + opcoes([[5, '5 abates'], [10, '10 abates'], [20, '20 abates'], [30, '30 abates'], [50, '50 abates']], 10) + '</select>' +
       'Mapa <select class="campo-sel" id="onMapa"></select></div><div class="on-linha"><label><input type="checkbox" id="onPublica" checked> Mostrar na lista de salas</label></div><button class="btn" id="onCriar">CRIAR SALA</button></div>' +
       '<div class="on-caixa"><h4>ENTRAR PELO CÓDIGO</h4><div class="on-linha"><input class="campo" id="onEntrada" maxlength="5" placeholder="CÓDIGO" style="width:140px;margin:0;text-transform:uppercase"><button class="btn" id="onEntrar">ENTRAR</button></div></div>' +
@@ -113,7 +120,7 @@
         peer = await abrirPeer(idDaSala(codigo));
       }
       souHost = true; meuId = 'h';
-      H = { cfg:{ tam:Number($('onModo').value), limite:Number($('onLimite').value), mapa:Number($('onMapa').value) }, jogadores:{}, pts:[0, 0], jogando:false };
+      H = { cfg:{ tam:Number($('onModo').value), limite:Number($('onLimite').value), mapa:Number($('onMapa').value) }, jogadores:{}, pts:[0, 0, 0, 0, 0, 0], jogando:false };
       novoJogador('h', meuNome());
       peer.on('connection', receberConexao);
       avisarSala();
@@ -181,9 +188,9 @@
     const lista = $('onLista');
     lista.innerHTML = salas.length ? '' : '<div class="on-vazio">Nenhuma sala aberta agora. Crie a sua!</div>';
     salas.forEach(function (s) {
-      const tam = Number(s.cfg.tam), cheia = s.n >= tam * 2, mapa = window.Mapas.lista[s.cfg.mapa];
-      const linha = criar('<div class="on-sala"><div><b>Sala de ' + esc(s.nome) + '</b><small>' + tam + ' x ' + tam + ' · ' + (mapa ? mapa.nome : '') +
-        ' · até ' + Number(s.cfg.limite) + ' abates · ' + Number(s.n) + '/' + tam * 2 + ' jogadores' + (s.jogando ? ' · em andamento' : '') + '</small></div></div>');
+      const max = lotacao(s.cfg), cheia = s.n >= max, mapa = window.Mapas.lista[s.cfg.mapa];
+      const linha = criar('<div class="on-sala"><div><b>Sala de ' + esc(s.nome) + '</b><small>' + esc(nomeModo(s.cfg)) + ' · ' + (mapa ? mapa.nome : '') +
+        ' · até ' + Number(s.cfg.limite) + ' abates · ' + Number(s.n) + '/' + max + ' jogadores' + (s.jogando ? ' · em andamento' : '') + '</small></div></div>');
       const b = document.createElement('button');
       b.className = 'btn peq'; b.textContent = cheia ? 'CHEIA' : 'ENTRAR'; b.disabled = cheia;
       b.onclick = function () { if (peer) return; $('onEntrada').value = s.codigo; entrarSala(); };
@@ -211,7 +218,11 @@
   /* ---------- Host: quem manda nas regras ---------- */
   function novoJogador(id, nome) {
     const n = [0, 1].map(t => Object.values(H.jogadores).filter(j => j.time === t).length);
-    const time = n[0] <= n[1] ? 0 : 1;
+    let time = n[0] <= n[1] ? 0 : 1;
+    if (!H.cfg.tam) {                                   // cada um por si: uma cor para cada
+      const usadas = Object.values(H.jogadores).map(j => j.time);
+      for (time = 0; usadas.indexOf(time) >= 0; time++);
+    }
     H.jogadores[id] = { nome:nome, time:time, k:0, d:0, vida:100, vivo:true, protege:0 };
   }
   function receberConexao(conn) {
@@ -224,7 +235,7 @@
       }
       if (m.t === 'entrar') {
         if (H.jogadores[id]) return;
-        if (Object.keys(H.jogadores).length >= H.cfg.tam * 2) { conn.send({ t:'erro', msg:'A sala está cheia.' }); return; }
+        if (Object.keys(H.jogadores).length >= lotacao(H.cfg)) { conn.send({ t:'erro', msg:'A sala está cheia.' }); return; }
         conexoes.set(id, conn);
         novoJogador(id, String(m.nome || 'Jogador').slice(0, 16));
         avisarSala();
@@ -255,12 +266,12 @@
     const j = H.jogadores[id];
     if (!j) return;
     if (m.t === 'tchau') return tirar(id);
-    if (m.t === 'time' && !H.jogando) {
+    if (m.t === 'time' && !H.jogando && H.cfg.tam) {
       const outro = 1 - j.time;
       if (Object.values(H.jogadores).filter(x => x.time === outro).length < H.cfg.tam) { j.time = outro; avisarSala(); }
     }
     if (!H.jogando) return;
-    if (m.t === 'pos' && m.e) todos({ t:'pos', id:id, e:{ x:num(m.e.x, -30, 30), z:num(m.e.z, -30, 30), y:num(m.e.y, 0, 5), yaw:Number(m.e.yaw) || 0, c:m.e.c ? 1 : 0 } }, id);
+    if (m.t === 'pos' && m.e) todos({ t:'pos', id:id, e:{ x:num(m.e.x, -30, 30), z:num(m.e.z, -30, 30), y:num(m.e.y, 0, 5), yaw:Number(m.e.yaw) || 0, c:m.e.c ? 1 : 0, p:Math.max(-1.4, Math.min(1.4, Number(m.e.p) || 0)), w:ARMAS_REDE.indexOf(m.e.w) >= 0 ? m.e.w : 'ak' } }, id);
     if (m.t === 'tiro' && j.vivo) todos({ t:'tiro', id:id }, id);
     if (m.t === 'nasci' && !j.vivo) {
       j.vivo = true; j.vida = 100; j.protege = Date.now() + 1500;
@@ -275,13 +286,14 @@
       j.vida = Math.min(100, j.vida + CURA);
       todos({ t:'morte', v:m.alvo, a:id, cab:!!m.cab, jogadores:H.jogadores, pts:H.pts });
       todos({ t:'vida', id:id, vida:j.vida });
-      if (H.pts[j.time] >= H.cfg.limite) { H.jogando = false; todos({ t:'fim', vencedor:j.time, jogadores:H.jogadores, pts:H.pts }); }
+      if ((H.cfg.tam ? H.pts[j.time] : j.k) >= H.cfg.limite) { H.jogando = false; todos({ t:'fim', vencedor:H.cfg.tam ? j.time : id, jogadores:H.jogadores, pts:H.pts }); }
     }
   }
   function comecarPartida() {
     const lista = Object.values(H.jogadores);
-    if (![0, 1].every(t => lista.some(j => j.time === t))) { $('onAviso').textContent = 'Precisa de pelo menos 1 jogador em cada time.'; return; }
-    H.pts = [0, 0]; H.jogando = true;
+    if (H.cfg.tam && ![0, 1].every(t => lista.some(j => j.time === t))) { $('onAviso').textContent = 'Precisa de pelo menos 1 jogador em cada time.'; return; }
+    if (lista.length < 2) { $('onAviso').textContent = 'Precisa de pelo menos 2 jogadores.'; return; }
+    H.pts = [0, 0, 0, 0, 0, 0]; H.jogando = true;
     lista.forEach(j => Object.assign(j, { k:0, d:0, vida:100, vivo:true, protege:Date.now() + 3000 }));
     conexoes.forEach((c, id) => c.send(estado('inicio', id)));
     paraCliente(estado('inicio', 'h'));
@@ -310,6 +322,7 @@
       const s = soldadoDe(m.id);
       if (!s.alvo) s.b.g.position.set(m.e.x, m.e.y, m.e.z);
       s.alvo = m.e;
+      motor().armar(s.b, m.e.w);
     }
     if (m.t === 'tiro' && soldados.has(m.id)) motor().tiroDe(soldados.get(m.id).b);
     if (m.t === 'vida') {
@@ -331,7 +344,8 @@
     let s = soldados.get(id);
     if (s) return s;
     const j = sala.jogadores[id], b = motor().soldado(CORES[j.time]);
-    b.id = id; b.amigo = j.time === sala.jogadores[meuId].time;
+    b.id = id; b.amigo = !solo() && j.time === sala.jogadores[meuId].time;
+    b.sprite.visible = b.amigo;                      // barra de vida só de quem é do seu time
     if (b.amigo) {                                   // nome em cima só de quem é do seu time
       const c = document.createElement('canvas'); c.width = 256; c.height = 48;
       const g = c.getContext('2d'); g.font = 'bold 32px Arial'; g.textAlign = 'center'; g.fillStyle = CSS_TIME[j.time]; g.fillText(j.nome, 128, 34);
@@ -374,7 +388,7 @@
         const k = Math.min(1, dt * 14);
         g.position.x += (a.x - g.position.x) * k; g.position.y += (a.y - g.position.y) * k; g.position.z += (a.z - g.position.z) * k;
         g.rotation.y = Math.atan2(Math.sin(a.yaw), -Math.cos(a.yaw));
-        g.scale.y = a.c ? 0.72 : 1;
+        s.b.agacha = a.c; s.b.mira = a.p || 0;
       });
       const d = $('onMorte');
       d.style.display = morri && !pausado ? 'block' : 'none';
@@ -396,8 +410,9 @@
   function pontoInicial() {
     const eu = sala.jogadores[meuId];
     const doTime = Object.keys(sala.jogadores).filter(id => sala.jogadores[id].time === eu.time);
-    const lado = motor().pontos().filter(p => eu.time === 0 ? p.l >= p.total - 3 : p.l <= 2);
-    return lado[Math.floor((doTime.indexOf(meuId) + 0.5) * lado.length / doTime.length)];
+    const grupo = solo() ? Object.keys(sala.jogadores) : doTime;
+    const lado = motor().pontos().filter(p => solo() || (eu.time === 0 ? p.l >= p.total - 3 : p.l <= 2));
+    return lado[Math.floor((grupo.indexOf(meuId) + 0.5) * lado.length / grupo.length)];
   }
 
   function entrarNaArena() {
@@ -421,27 +436,33 @@
 
   function terminar(vencedor) {
     motor().encerrar();
-    const meu = sala.jogadores[meuId].time;
-    $('onVencedor').innerHTML = (vencedor === meu ? 'VITÓRIA' : 'DERROTA') + ' <span>· TIME ' + NOMES_TIME[vencedor] + '</span>';
+    const ganhei = vencedor === (solo() ? meuId : sala.jogadores[meuId].time);
+    const quem = solo() ? esc((sala.jogadores[vencedor] || {}).nome) : 'TIME ' + NOMES_TIME[vencedor];
+    $('onVencedor').innerHTML = (ganhei ? 'VITÓRIA' : 'DERROTA') + ' <span>· ' + quem + '</span>';
     $('onFinal').innerHTML = tabela();
     sairDaArena('telaOnlineFim');
   }
 
   /* ---------- Placar, tabela e avisos ---------- */
   function tabela() {
-    const linhas = Object.keys(sala.jogadores).map(id => Object.assign({ id:id }, sala.jogadores[id])).sort((a, b) => a.time - b.time || b.k - a.k || a.d - b.d);
-    return '<table class="on-tabela"><tr><th>Jogador</th><th>Time</th><th>Matou</th><th>Morreu</th></tr>' + linhas.map(j =>
+    const linhas = Object.keys(sala.jogadores).map(id => Object.assign({ id:id }, sala.jogadores[id])).sort((a, b) => (solo() ? 0 : a.time - b.time) || b.k - a.k || a.d - b.d);
+    return '<table class="on-tabela"><tr><th>Jogador</th><th>' + (solo() ? 'Cor' : 'Time') + '</th><th>Matou</th><th>Morreu</th></tr>' + linhas.map(j =>
       '<tr class="' + (j.id === meuId ? 'eu' : '') + '"><td style="color:' + CSS_TIME[j.time] + '">' + esc(j.nome) + '</td><td>' + NOMES_TIME[j.time] + '</td><td>' + j.k + '</td><td>' + j.d + '</td></tr>').join('') + '</table>';
   }
   function desenharPlacar() {
     if (!emPartida || !sala) return;
     const eu = sala.jogadores[meuId], pts = sala.pts;
-    $('onPlacar').innerHTML = '<span style="color:' + CSS_TIME[0] + '">AZUL ' + pts[0] + '</span> × <span style="color:' + CSS_TIME[1] + '">' + pts[1] + ' LARANJA</span>' +
+    if (solo()) {
+      const lider = Object.values(sala.jogadores).sort((a, b) => b.k - a.k)[0];
+      $('onPlacar').innerHTML = 'VOCÊ ' + eu.k + ' · <span style="color:' + CSS_TIME[lider.time] + '">LÍDER: ' + esc(lider.nome) + ' ' + lider.k + '</span>' +
+        '<small>cada um por si · vence quem fizer ' + sala.cfg.limite + ' abates · segure TAB para a tabela</small>';
+    } else $('onPlacar').innerHTML = '<span style="color:' + CSS_TIME[0] + '">AZUL ' + pts[0] + '</span> × <span style="color:' + CSS_TIME[1] + '">' + pts[1] + ' LARANJA</span>' +
       '<small>vence com ' + sala.cfg.limite + ' · você é do time ' + NOMES_TIME[eu.time] + ' · segure TAB para a tabela</small>';
-    $('sAlvos').textContent = pts[eu.time] + '/' + sala.cfg.limite;
+    const meusPontos = solo() ? eu.k : pts[eu.time];
+    $('sAlvos').textContent = meusPontos + '/' + sala.cfg.limite;
     $('sAcertos').textContent = eu.k;
     $('sErros').textContent = eu.d;
-    $('barra').style.width = (pts[eu.time] / sala.cfg.limite * 100) + '%';
+    $('barra').style.width = (meusPontos / sala.cfg.limite * 100) + '%';
     $('onTab').innerHTML = tabela();
   }
   function anunciar(m) {
@@ -453,8 +474,10 @@
   function desenharSala() {
     $('onCodigo').textContent = codigo;
     const c = sala.cfg, lista = Object.keys(sala.jogadores).map(id => Object.assign({ id:id }, sala.jogadores[id]));
-    $('onRegra').textContent = c.tam + ' x ' + c.tam + ' · vence o time que fizer ' + c.limite + ' abates · mapa ' + window.Mapas.lista[c.mapa].nome;
-    $('onTimes').innerHTML = [0, 1].map(function (t) {
+    $('onRegra').textContent = nomeModo(c) + ' · vence ' + (solo() ? 'quem' : 'o time que') + ' fizer ' + c.limite + ' abates · mapa ' + window.Mapas.lista[c.mapa].nome;
+    $('onTrocarTime').style.display = solo() ? 'none' : '';
+    $('onTimes').innerHTML = solo() ? '<div class="on-time" style="border-color:#f0a30a"><b style="color:#f0a30a">JOGADORES (' + lista.length + '/6)</b>' +
+      lista.map(j => '<div style="color:' + CSS_TIME[j.time] + '">' + esc(j.nome) + (j.id === meuId ? ' (você)' : '') + '</div>').join('') + '</div>' : [0, 1].map(function (t) {
       const dele = lista.filter(j => j.time === t);
       return '<div class="on-time" style="border-color:' + CSS_TIME[t] + '"><b style="color:' + CSS_TIME[t] + '">TIME ' + NOMES_TIME[t] + ' (' + dele.length + '/' + c.tam + ')</b>' +
         dele.map(j => '<div>' + esc(j.nome) + (j.id === meuId ? ' (você)' : '') + '</div>').join('') + '</div>';

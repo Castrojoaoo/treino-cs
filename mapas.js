@@ -3,6 +3,8 @@
    Para desligar, apague a linha do mapas.js no index.html.
    ===================================================== */
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { criarSoldado, armar, animar, partesAtingiveis } from './boneco.js';
+import { prepararRender, medirDesempenho, iluminar, materiais, enfeitar } from './cenario.js';
 
 const CEL = 3;                 // cada letra do mapa é um quadrado de 3 metros
 const META_BONECOS = 20;       // derrube 20 para terminar
@@ -160,34 +162,28 @@ function textura(fundo, linha, tipo) {
 
 function bloco(x, z, lado, alt, material) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(lado, alt, lado), material);
-  m.position.set(x, alt / 2, z); cena.add(m); solidos.push(m);
+  m.position.set(x, alt / 2, z); m.castShadow = m.receiveShadow = true; cena.add(m); solidos.push(m);
   caixas.push({ x0:x - lado / 2, x1:x + lado / 2, z0:z - lado / 2, z1:z + lado / 2, alt:alt });
 }
 
 function montarMapa(m) {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ antialias:true });
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+    prepararRender(renderer);
     renderer.domElement.id = 'mapa3d';
     jogo.appendChild(renderer.domElement);
   }
   mapa = m; grade = m.grade;
   cena = new THREE.Scene();
-  cena.background = new THREE.Color(m.ceu);
-  cena.fog = new THREE.Fog(m.ceu, 30, 75);
   camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 200);
   camera.rotation.order = 'YXZ';
-  cena.add(new THREE.HemisphereLight(0xffffff, 0x665544, 1.6));
-  const sol = new THREE.DirectionalLight(0xfff2d8, 1.5); sol.position.set(12, 25, 8); cena.add(sol);
+  iluminar(cena, m);
 
   solidos = []; caixas = []; livres = []; bonecos = []; marcas = [];
-  const tp = textura(m.parede, m.junta, 'parede'); tp.wrapS = tp.wrapT = THREE.RepeatWrapping;
-  const matParede = new THREE.MeshLambertMaterial({ map:tp });
-  const matCaixa = new THREE.MeshLambertMaterial({ map:textura(m.caixa, 'rgba(0,0,0,.45)', 'caixa') });
-  const tc = textura('#' + new THREE.Color(m.chao).getHexString(), 'rgba(0,0,0,.12)', 'chao');
-  tc.wrapS = tc.wrapT = THREE.RepeatWrapping; tc.repeat.set(grade[0].length, grade.length);
-  const chao = new THREE.Mesh(new THREE.PlaneGeometry(grade[0].length * CEL, grade.length * CEL), new THREE.MeshLambertMaterial({ map:tc }));
-  chao.rotation.x = -Math.PI / 2; cena.add(chao); solidos.push(chao);
+  const mats = materiais(m), matParede = mats.parede, matCaixa = mats.caixa;
+  const chao = new THREE.Mesh(new THREE.PlaneGeometry(grade[0].length * CEL, grade.length * CEL), mats.chao([grade[0].length, grade.length]));
+  chao.rotation.x = -Math.PI / 2; chao.receiveShadow = true; cena.add(chao); solidos.push(chao);
 
   grade.forEach(function (linha, l) {
     for (let c = 0; c < linha.length; c++) {
@@ -198,13 +194,21 @@ function montarMapa(m) {
       else { livres.push({ c:c, l:l }); if (ch === 'S') inicioSpawn = { x:x, z:z }; }
     }
   });
+  enfeitar(cena, m, grade, CEL, mundoX, mundoZ);
 }
 
 /* ---------- Bonecos ---------- */
-function peca(g, geo, cor, x, y, z, zona) {
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color:cor }));
-  m.position.set(x, y, z); if (zona) m.userData.zona = zona;
-  g.add(m); return m;
+let brilho = null;
+function clarao() {                                  // clarão do tiro
+  if (!brilho) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), r = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,255,230,1)'); r.addColorStop(0.3, 'rgba(255,200,60,.9)'); r.addColorStop(1, 'rgba(255,120,0,0)');
+    x.fillStyle = r; x.fillRect(0, 0, 64, 64);
+    brilho = new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false });
+  }
+  const s = new THREE.Sprite(brilho); s.scale.set(0.42, 0.42, 1); s.visible = false;
+  return s;
 }
 function barraVida(b) {
   const g = b.tela.getContext('2d');
@@ -220,23 +224,16 @@ function criarBoneco(cor) {
   const longe = livres.filter(p => Math.hypot(mundoX(p.c) - pos.x, mundoZ(p.l) - pos.z) > 11 &&
     !bonecos.some(b => Math.hypot(mundoX(p.c) - b.g.position.x, mundoZ(p.l) - b.g.position.z) < 3));
   const onde = longe[Math.floor(Math.random() * longe.length)] || livres[0];
-  const g = new THREE.Group();
-  const B = THREE.BoxGeometry;
-  const fogo = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color:0xffd34d }));
-  fogo.position.set(0.16, 1.15, 0.66); fogo.visible = false; g.add(fogo);
-  [-0.14, 0.14].forEach(x => peca(g, new B(0.2, 0.85, 0.24), 0x3b4152, x, 0.425, 0, 'perna'));
-  peca(g, new B(0.46, 0.24, 0.27), 0x7a2f28, 0, 0.97, 0, 'barriga');
-  peca(g, new B(0.56, 0.44, 0.31), cor || (colete ? 0x2f3a2a : 0xb03a2e), 0, 1.31, 0, 'peito');
-  [-0.37, 0.37].forEach(x => peca(g, new B(0.14, 0.6, 0.17), cor || 0xa3362b, x, 1.2, 0, 'peito'));
-  peca(g, new THREE.SphereGeometry(0.16, 16, 12), 0xe0a878, 0, 1.69, 0, 'cabeca');
-  if (colete) peca(g, new THREE.SphereGeometry(0.185, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x252b22, 0, 1.72, 0, 'cabeca');
-  peca(g, new B(0.09, 0.11, 0.6), 0x17181a, 0.16, 1.15, 0.3);
+  const rig = criarSoldado(cor || (colete ? 0x8a3a2c : 0xb03a2e), colete), g = rig.g;
+  armar(rig, 'ak');
+  const fogo = clarao();
+  fogo.position.set(...rig.boca); rig.cima.add(fogo);
   const tela = document.createElement('canvas'); tela.width = 128; tela.height = 20;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(tela) }));
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:new THREE.CanvasTexture(tela), toneMapped:false }));
   sprite.scale.set(0.72, 0.11, 1); sprite.position.y = 2.1; g.add(sprite);
   g.position.set(mundoX(onde.c), 0, mundoZ(onde.l));
   cena.add(g);
-  const b = { g:g, tela:tela, sprite:sprite, vida:100, caminho:[], espera:0.4 + Math.random(), cel:onde, morto:0, fogo:fogo, visto:0, prox:0, clarao:0 };
+  const b = { g:g, rig:rig, tela:tela, sprite:sprite, vida:100, caminho:[], espera:0.4 + Math.random(), cel:onde, morto:0, fogo:fogo, visto:0, prox:0, clarao:0, agacha:0, mira:0 };
   barraVida(b); bonecos.push(b); criadosB++;
   return b;
 }
@@ -264,11 +261,13 @@ function moverBonecos(dt) {
   bonecos.slice().forEach(function (b) {
     if (b.morto) {
       b.morto += dt;
+      b.rig.pernas.forEach((p, i) => { p.joelho.rotation.x = Math.min(1.1, b.morto * 3) * (i ? 0.6 : 1); });
       b.g.rotation.x = -Math.min(1, b.morto * 4) * Math.PI / 2;
       if (b.morto > 0.9) { cena.remove(b.g); bonecos.splice(bonecos.indexOf(b), 1); }
       return;
     }
     const g = b.g.position;
+    animar(b.rig, dt, b.agacha, b.mira);
     if (b.clarao > 0) { b.clarao -= dt; if (b.clarao <= 0) b.fogo.visible = false; }
     if (rede || !rodando) return;
     if (meVe(b)) {                        // viu você: para, vira e atira
@@ -332,7 +331,7 @@ function mostrarVida() {
 function piscar(el, forca) { el.animate([{ opacity:forca }, { opacity:0 }], { duration:500 }); }
 function atiraEmMim(b) {
   const dx = b.g.position.x - pos.x, dz = b.g.position.z - pos.z, dist = Math.hypot(dx, dz);
-  b.fogo.visible = true; b.clarao = 0.06;
+  b.fogo.visible = true; b.clarao = 0.06; b.rig.coice = 1;
   somInimigo(dist);
   let chance = nivelIni.chance * Math.max(0.35, Math.min(1, 1.2 - dist / 35));
   if (Math.hypot(vel.x, vel.z) > 2.5 || altura > 0.1) chance *= 0.6;      // mexendo você é mais difícil de acertar
@@ -362,19 +361,52 @@ function montarFaca() {
   caixa(0.018, 0.075, 0.03, 0x2a2d33, -0.008, 0, 0.004);        // guarda
   caixa(0.13, 0.038, 0.03, 0x1b1d21, -0.08, 0, 0.004);          // cabo
   caixa(0.085, 0.07, 0.066, 0x2f333a, -0.085, -0.006, 0.004);   // luva
-  caixa(0.22, 0.075, 0.075, 0x4b5a3b, -0.235, -0.03, 0.02);     // manga
+  const manga = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.17, 4, 12), cor(0x5c6e48));
+  manga.position.set(-0.235, -0.03, 0.02); manga.rotation.z = 1.42; faca3d.add(manga);        // manga
   cenaMao.add(faca3d);
+}
+/* quadros da animação: [momento de 0 a 1, x, y, z, giro x, giro y, giro z] */
+const PARADA = [0.2, -0.17, -0.5, 0.25, 0.5, 0.85];
+const GOLPES = {
+  corteA:  { dur:0.4,  q:[[0, ...PARADA], [0.22, 0.33, -0.03, -0.46, 0.1, 0.2, 1.7], [0.5, -0.12, -0.17, -0.5, 0.6, 1.7, -0.35], [0.68, -0.14, -0.2, -0.5, 0.6, 1.8, -0.5], [1, ...PARADA]] },
+  corteB:  { dur:0.4,  q:[[0, ...PARADA], [0.25, -0.12, -0.06, -0.46, 0.1, 2.0, 1.1], [0.55, 0.3, -0.2, -0.52, 0.5, 0.1, -0.25], [0.7, 0.33, -0.23, -0.52, 0.5, 0, -0.3], [1, ...PARADA]] },
+  estocada:{ dur:0.75, q:[[0, ...PARADA], [0.32, 0.28, -0.13, -0.3, 0.05, 1.35, 0.35], [0.48, 0.05, -0.08, -0.82, 0, 1.62, 0.08], [0.66, 0.05, -0.085, -0.8, 0, 1.62, 0.08], [1, ...PARADA]] }
+};
+let golpeAtual = null, vezCorte = false;
+function quadroDoGolpe() {
+  if (!golpeAtual) return PARADA;
+  const g = GOLPES[golpeAtual], u = (performance.now() - ultimaFacada) / 1000 / g.dur;
+  if (u >= 1) { golpeAtual = null; return PARADA; }
+  let k = 0; while (u > g.q[k + 1][0]) k++;
+  const a = g.q[k], b = g.q[k + 1];
+  let f = (u - a[0]) / (b[0] - a[0]); f = f * f * (3 - 2 * f);
+  return [1, 2, 3, 4, 5, 6].map(i => a[i] + (b[i] - a[i]) * f);
 }
 function desenharFaca(dt) {
   if (!cenaMao) montarFaca();
-  golpe = Math.max(0, golpe - dt * 3.5);
-  const s = Math.sin(golpe * Math.PI), balanca = Math.sin(tempoJogo * 9) * Math.min(1, Math.hypot(vel.x, vel.z) / 4) * 0.012;
-  faca3d.position.set(0.2 - s * 0.24, -0.17 + balanca + s * 0.06, -0.5 - s * 0.08);
-  faca3d.rotation.set(0.25, 0.5 + s * 0.9, 0.85 + s * 0.6);
+  const p = quadroDoGolpe(), passo = Math.min(1, Math.hypot(vel.x, vel.z) / 4);
+  const t = performance.now() / 1000;
+  const balX = Math.sin(t * 5) * passo * 0.014, balY = Math.abs(Math.cos(t * 5)) * passo * 0.018 + Math.sin(t * 1.6) * 0.004;
+  const puxa = Math.max(0, 1 - (performance.now() - ultimaTroca) / 380), e = puxa * puxa;     // sacando a faca
+  faca3d.position.set(p[0] + balX + e * 0.1, p[1] + balY - e * 0.28, p[2]);
+  faca3d.rotation.set(p[3] + e * 0.6, p[4] + e * 2.6, p[5] - e * 0.8);
   cameraMao.aspect = camera.aspect; cameraMao.updateProjectionMatrix();
   renderer.autoClear = false; renderer.clearDepth();
   renderer.render(cenaMao, cameraMao);
   renderer.autoClear = true;
+}
+function somFaca() {
+  if (!cfg.som || cfg.vol <= 0) return;
+  try {
+    const c = pegarCtx(), t = c.currentTime, dur = 0.18;
+    const buf = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length);
+    const n = c.createBufferSource(); n.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.5;
+    f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(4200, t + dur);
+    const g = c.createGain(); g.gain.value = Math.pow(cfg.vol / 100, 1.5) * 0.7;
+    n.connect(f); f.connect(g); g.connect(c.destination); n.start(t);
+  } catch (e) {}
 }
 function aplicarArma() {
   window.comFaca = comFaca;
@@ -382,23 +414,26 @@ function aplicarArma() {
 }
 function trocar(faca) {
   if (morto || faca === comFaca) return;
-  comFaca = faca; ultimaTroca = performance.now();
+  comFaca = faca; ultimaTroca = performance.now(); golpeAtual = null;
   if (zoom > 1) { zoom = 1; atualizarLuneta(); }
   aplicarArma();
   if (window.Municao) window.Municao.cancelar();
 }
 function facada(forte) {
   const agora = performance.now();
-  if (agora - ultimaFacada < (forte ? 900 : 450)) return;
-  ultimaFacada = agora; golpe = 1;
+  if (agora - ultimaFacada < (golpeAtual === 'estocada' ? 800 : 420)) return;
+  ultimaFacada = agora;
+  vezCorte = !vezCorte; golpeAtual = forte ? 'estocada' : vezCorte ? 'corteA' : 'corteB';
+  somFaca();
+  if (rede) rede.atirei();
   camera.updateMatrixWorld(); cena.updateMatrixWorld();
   raio.set(camera.position, new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion)); raio.far = 2.1;
   const alvos = solidos.slice();
-  bonecos.forEach(b => { if (!b.morto) b.g.children.forEach(m => { if (m.userData.zona) alvos.push(m); }); });
+  bonecos.forEach(b => { if (!b.morto) partesAtingiveis(b.rig, alvos); });
   const hit = raio.intersectObjects(alvos, false)[0];
   raio.far = Infinity;
   if (!hit || !hit.object.userData.zona) return;
-  const b = bonecos.find(x => x.g === hit.object.parent), colete = extras().colete;
+  const b = bonecos.find(x => x.g === hit.object.userData.dono), colete = extras().colete;
   const costas = Math.sin(b.g.rotation.y) * (pos.x - b.g.position.x) + Math.cos(b.g.rotation.y) * (pos.z - b.g.position.z) < 0;
   ferirBoneco(b, costas ? 180 : forte ? (colete ? 55 : 65) : (colete ? 34 : 40), hit.object.userData.zona === 'cabeca' ? 'cabeca' : 'peito');
 }
@@ -468,7 +503,7 @@ function tiro() {
   raio.set(camera.position, dir);
   cena.updateMatrixWorld();
   const alvos = solidos.slice();
-  bonecos.forEach(b => { if (!b.morto) b.g.children.forEach(m => { if (m.userData.zona) alvos.push(m); }); });
+  bonecos.forEach(b => { if (!b.morto) partesAtingiveis(b.rig, alvos); });
   const hit = raio.intersectObjects(alvos, false)[0];
   atirar();
   if (rede) rede.atirei();
@@ -482,7 +517,7 @@ function tiro() {
     placar();
     return;
   }
-  const b = bonecos.find(x => x.g === hit.object.parent);
+  const b = bonecos.find(x => x.g === hit.object.userData.dono);
   const d = DANO[armaId] || DANO.ak, colete = extras().colete;
   const dano = zona === 'cabeca' ? (colete ? d.cabCom : d.cabSem) : zona === 'perna' ? Math.floor(d.sem * 0.75)
     : zona === 'barriga' ? Math.floor((colete ? d.com : d.sem) * 1.25) : (colete ? d.com : d.sem);
@@ -504,7 +539,7 @@ function ligarTela() {
   renderer.domElement.style.display = 'block';
   document.body.classList.add('no-mapa', 'jogando');
   aplicarArma(); mostrarVida();
-  $('dica').textContent = 'WASD anda · Espaço pula · 3 ou scroll: faca · 1: arma · R recarrega · Esc pausa';
+  $('dica').textContent = 'WASD anda · Espaço pula · Q: faca/arma · R recarrega · Esc pausa';
   mira.style.left = '50%'; mira.style.top = '50%';
   mx = innerWidth / 2; my = innerHeight / 2;
   prenderMouse();
@@ -538,6 +573,7 @@ function comecar(m) {
       if (performance.now() - ultimoTiro > 160) coice -= coice * Math.min(1, dt * 8);
     }
     desenhar(dt);
+    medirDesempenho(dt, renderer, cena);
     if (rodando) requestAnimationFrame(quadro);
   });
 }
@@ -627,6 +663,7 @@ document.addEventListener('pointerlockchange', function () {
 addEventListener('keydown', function (e) {
   if (modo !== 'mapa' || !rodando || pausado) return;
   teclas[e.code] = true;
+  if (e.code === 'KeyQ' && !e.repeat) trocar(!comFaca);
   if (e.code === 'Digit3') trocar(true);
   if (e.code === 'Digit1') trocar(false);
   if (e.code === 'Escape') pausarMapa(); else if (/^(Key|Space)/.test(e.code)) e.preventDefault();
@@ -679,7 +716,11 @@ const online = {
   remover(b) { cena.remove(b.g); const i = bonecos.indexOf(b); if (i >= 0) bonecos.splice(i, 1); },
   derrubar(b) { b.morto = 0.001; b.sprite.visible = false; b.fogo.visible = false; },
   vidaDe(b, v) { b.vida = v; barraVida(b); },
-  tiroDe(b) { b.fogo.visible = true; b.clarao = 0.06; somInimigo(Math.hypot(b.g.position.x - pos.x, b.g.position.z - pos.z)); },
+  tiroDe(b) {
+    if (b.rig.tipo === 'faca') { b.rig.golpe = 1; if (b.g.position.distanceTo(pos) < 8) somFaca(); return; }
+    b.fogo.visible = true; b.clarao = 0.06; b.rig.coice = 1; somInimigo(Math.hypot(b.g.position.x - pos.x, b.g.position.z - pos.z));
+  },
+  armar(b, tipo) { if (b.rig.tipo !== tipo) { armar(b.rig, tipo); b.fogo.position.set(...b.rig.boca); } },
   vida(v, de) {
     const levou = v < vida;
     vida = v; mostrarVida();
@@ -699,7 +740,7 @@ const online = {
     if (window.Municao) window.Municao.resetar();
     mostrarVida(); aplicarArma();
   },
-  eu() { return { x:pos.x, z:pos.z, y:altura, yaw:yaw, c:teclas.KeyC ? 1 : 0 }; },
+  eu() { return { x:pos.x, z:pos.z, y:altura, yaw:yaw, p:pitch, c:teclas.KeyC ? 1 : 0, w:comFaca ? 'faca' : armaId }; },
   pontos() { return livres.map(p => ({ x:mundoX(p.c), z:mundoZ(p.l), l:p.l, total:grade.length })); },
   encerrar() {
     rodando = false; pausado = false; zoom = 1; comFaca = false; window.comFaca = false;
